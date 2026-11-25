@@ -1,0 +1,4 @@
+login,firstName,lastName,email,secondEmail,mobilePhone,department,title,employeeNumber,manager,city,countryCode
+asha.k@example.com,Asha,K,asha.k@example.com,,,Sales,Account Executive,E1001,,Chennai,IN
+ravi.m@example.com,Ravi,M,ravi.m@example.com,,,Contractors,Consultant,C2001,,Chennai,IN
+priya.s@example.com,Priya,S,priya.s@example.com,,,Customers,Customer,,,Bengaluru,IN

@@ -1,0 +1,34 @@
+# Okta IAM training: creds-free variant (no DNS API). Selected with CADDYFILE=Caddyfile.http01 in .env.
+#   Per-host Let's Encrypt certificates, obtained on demand on the first HTTPS request to each name, only if
+#   the ask endpoint below allows it (so random names cannot burn the rate limit).
+# Challenge: ACME_CHALLENGE=http (HTTP-01 + TLS-ALPN-01, needs ports 80 and 443) or alpn (TLS-ALPN-01 only,
+# for running behind a TLS-passthrough proxy such as Traefik that keeps port 80; see docker-compose.traefik.yml).
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://127.0.0.1:9123/ask
+	}
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Allowlist for on-demand certificates: the apex, the trainer names <app>.LAB_DOMAIN, frp.LAB_DOMAIN and
+# participant names <px>-<app>.LAB_DOMAIN (px = 1-12 of a-z0-9). Anything else is refused.
+http://127.0.0.1:9123 {
+	bind 127.0.0.1
+	@allowed expression `{query.domain} == "{$LAB_DOMAIN}" || {query.domain}.matches(r"^(([a-z0-9]{1,12}-)?(saml|oidc|api|spa|event-hook|token-hook)|frp)\Q.{$LAB_DOMAIN}\E$")`
+	respond @allowed 200
+	respond 403
+}
+
+# All names use on-demand certificates (obtained on the first HTTPS request; smoke-test.sh warms the trainer
+# names). One site block on purpose: Caddy does not obtain separate certificates for names that a wildcard
+# site address also covers, so splitting trainer names into a non-on-demand block leaves them without one.
+{$LAB_DOMAIN}, *.{$LAB_DOMAIN} {
+	tls {
+		on_demand
+		import issuer/{$ACME_CHALLENGE:http}.caddy
+	}
+	import routes.caddy
+}

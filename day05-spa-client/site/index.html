@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Okta lab: Orders SPA (3-actor demo)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 1100px; }
+    button { margin: .2rem; padding: .4rem .8rem; }
+    pre { background: #f4f4f4; padding: .8rem; overflow: auto; max-height: 26rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .ok { color: #070; } .bad { color: #b00; }
+    input { width: 28rem; }
+  </style>
+</head>
+<body>
+  <h1>Orders SPA <small>(Okta + Orders API + browser)</small></h1>
+  <p>Public client: Authorization Code + PKCE in the browser, no client secret. Access and ID tokens live in
+     <code>sessionStorage</code> for the demo only. The refresh token (from <code>offline_access</code>) is kept
+     in memory and is lost if you reload the page.</p>
+  <p>
+    Scopes <input id="scopes">
+    <button id="login">Sign in</button>
+    <button id="logout">Sign out (Okta end session)</button>
+  </p>
+  <h3>Call the API</h3>
+  <p>
+    <button data-call="GET /api/orders">GET /api/orders <small>local JWT</small></button>
+    <button data-call="GET /api/orders/verified">GET /api/orders/verified <small>JWT + introspect</small></button>
+    <button data-call="GET /introspect/orders">GET /introspect/orders <small>introspect only</small></button>
+    <button data-call="POST /api/orders">POST /api/orders <small>needs orders:create</small></button>
+    <button data-call="DELETE /api/orders/A-1001">DELETE /api/orders/A-1001 <small>needs orders:delete</small></button>
+  </p>
+  <p>
+    <button id="refresh">Refresh tokens</button>
+    <button id="revoke">Revoke access token (/v1/revoke)</button>
+    <button id="revoke-refresh">Revoke refresh token</button>
+    <button id="introspect-note" disabled title="Only the API (confidential client) introspects">Introspect: done by the API</button>
+  </p>
+  <pre id="result">Not signed in.</pre>
+  <div class="grid">
+    <div><h3>ID token claims</h3><pre id="id"></pre></div>
+    <div><h3>Access token claims</h3><pre id="at"></pre></div>
+  </div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

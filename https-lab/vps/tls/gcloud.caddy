@@ -1,0 +1,8 @@
+# Wildcard certificate by DNS-01 in Google Cloud DNS (zone eeworx.dev, or a delegated zone okta-lab.eeworx.dev).
+# Needs GCP_PROJECT and a service-account key mounted at GOOGLE_APPLICATION_CREDENTIALS (see TRAINER-SETUP.md).
+tls {
+	dns googleclouddns {
+		gcp_project {$GCP_PROJECT}
+	}
+	resolvers 8.8.8.8 1.1.1.1
+}

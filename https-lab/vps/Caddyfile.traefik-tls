@@ -1,0 +1,15 @@
+# Okta IAM training: variant for a server where an existing Traefik owns ports 80/443 (CADDYFILE=Caddyfile.traefik-tls; alternative B).
+# Traefik terminates TLS for the LAB_DOMAIN names with its own Let's Encrypt resolver (HTTP-01, no DNS credentials)
+# and forwards plain HTTP here. Routers and certificates come from Docker labels written by traefik-labels.sh;
+# Traefik's own config files are not changed.
+{
+	auto_https off
+	servers {
+		# Traefik connects from the Docker bridge: trust its X-Forwarded-Proto/Host so apps build https URLs.
+		trusted_proxies static private_ranges
+	}
+}
+
+http://{$LAB_DOMAIN}, http://*.{$LAB_DOMAIN} {
+	import routes.caddy
+}

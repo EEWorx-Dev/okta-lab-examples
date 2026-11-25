@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Signed in — Okta lab SAML SP</title>
+  <style>body{font:15px system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 1em}
+code,pre{background:#f4f4f4;padding:2px 4px}
+pre{padding:1em;overflow:auto;white-space:pre-wrap}
+table{border-collapse:collapse}
+td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}
+.err{background:#fde8e8;border:1px solid #e4a0a0;padding:0.8em 1em;margin:1em 0}
+a.btn{display:inline-block;background:#1668e3;color:#fff;text-decoration:none;padding:8px 14px;border-radius:4px}
+button.link{background:none;border:none;color:#1668e3;font:inherit;cursor:pointer;padding:0;text-decoration:underline}</style>
+</head>
+<body>
+  <h1>Signed in</h1>
+  <p><a href="/">Home</a>
+    ·
+    <form th:action="@{/logout}" method="post" style="display:inline">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <button type="submit" class="link">Sign out</button>
+    </form>
+  </p>
+
+  <h2>NameID</h2>
+  <p><code th:text="${nameId}">name</code></p>
+
+  <h2>Session index</h2>
+  <p th:if="${#lists.isEmpty(sessionIndexes)}"><code>(none)</code></p>
+  <ul th:unless="${#lists.isEmpty(sessionIndexes)}">
+    <li th:each="idx : ${sessionIndexes}"><code th:text="${idx}">idx</code></li>
+  </ul>
+
+  <h2>Groups</h2>
+  <p th:if="${#lists.isEmpty(groups)}"><code>(none — add a Group Attribute Statement named <b>groups</b> in the Okta app)</code></p>
+  <ul th:unless="${#lists.isEmpty(groups)}">
+    <li th:each="g : ${groups}"><code th:text="${g}">group</code></li>
+  </ul>
+
+  <h2>All SAML attributes</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr th:if="${#maps.isEmpty(attributes)}"><td colspan="2">(none)</td></tr>
+      <tr th:each="attr : ${attributes}">
+        <th th:text="${attr.key}">name</th>
+        <td th:text="${attr.value}">value</td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>

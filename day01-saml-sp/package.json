@@ -1,0 +1,13 @@
+{
+  "name": "okta-lab-saml-sp",
+  "version": "1.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Day 1 - Labs 1.1/1.4: minimal SAML 2.0 service provider for Okta (HTTPS behind a proxy or native TLS)",
+  "scripts": { "start": "node server.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@node-saml/node-saml": "5.2.0",
+    "express": "5.3.0"
+  }
+}

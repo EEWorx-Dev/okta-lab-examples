@@ -1,0 +1,149 @@
+// Plain-JS Authorization Code + PKCE (RFC 7636) against an Okta custom authorization server.
+// No SDK on purpose, so every step is visible. In production prefer @okta/okta-auth-js.
+const cfg = window.LAB_CONFIG;
+const redirectUri = location.origin + "/";
+const $ = (id) => document.getElementById(id);
+const show = (obj, cls) => { $("result").textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2); $("result").className = cls || ""; };
+
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const random = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const decode = (jwt) => { try { return JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return {}; } };
+let meta; // discovery document
+let refreshToken = null; // kept in memory only, not sessionStorage. Lost on reload; sign in again to demo refresh.
+async function discovery() { return meta ||= await (await fetch(cfg.issuer + "/.well-known/openid-configuration")).json(); }
+
+function persistTokens(t) {
+  // access / id tokens stay in sessionStorage so the API buttons survive a reload.
+  // the refresh token is stripped and held only in the refreshToken variable.
+  if (t.refresh_token) refreshToken = t.refresh_token;
+  const stored = {
+    access_token: t.access_token,
+    id_token: t.id_token,
+    token_type: t.token_type,
+    expires_in: t.expires_in,
+    scope: t.scope
+  };
+  sessionStorage.setItem("tokens", JSON.stringify(stored));
+}
+
+// 1. Send the browser to Okta with a PKCE challenge
+async function login() {
+  const m = await discovery();
+  const verifier = random(48), state = random(16), nonce = random(16);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem("pkce", JSON.stringify({ verifier, state, nonce }));
+  const q = new URLSearchParams({ client_id: cfg.clientId, response_type: "code", redirect_uri: redirectUri,
+    scope: $("scopes").value, state, nonce, code_challenge: challenge, code_challenge_method: "S256" });
+  location.assign(m.authorization_endpoint + "?" + q);
+}
+
+// 2. Back from Okta with ?code=...: exchange it (with the verifier) for tokens. CORS: trusted origin in Okta.
+async function handleRedirect() {
+  const p = new URLSearchParams(location.search);
+  if (p.get("error")) { show(p.get("error") + ": " + p.get("error_description"), "bad"); return; }
+  if (!p.get("code")) return;
+  const saved = JSON.parse(sessionStorage.getItem("pkce") || "{}");
+  history.replaceState({}, "", "/");
+  if (p.get("state") !== saved.state) { show("state mismatch", "bad"); return; }
+  const m = await discovery();
+  const r = await fetch(m.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", client_id: cfg.clientId, redirect_uri: redirectUri,
+      code: p.get("code"), code_verifier: saved.verifier }) });
+  const t = await r.json();
+  if (!r.ok) { show(t, "bad"); return; }
+  if (decode(t.id_token).nonce !== saved.nonce) { show("nonce mismatch", "bad"); return; }
+  sessionStorage.removeItem("pkce");
+  persistTokens(t);
+}
+
+const tokens = () => JSON.parse(sessionStorage.getItem("tokens") || "null");
+
+function render() {
+  const t = tokens();
+  $("id").textContent = t ? JSON.stringify(decode(t.id_token), null, 2) : "";
+  $("at").textContent = t ? JSON.stringify(decode(t.access_token), null, 2) : "";
+  if (t && $("result").textContent === "Not signed in.") {
+    const msg = refreshToken
+      ? "Signed in. Scopes granted: " + t.scope + ". Refresh token is in memory (not in sessionStorage)."
+      : "Signed in. Scopes granted: " + t.scope + ". No refresh token in memory — sign in again with the offline_access scope to demo refresh.";
+    show(msg);
+  }
+}
+
+// 3. Call the API with the access token as a Bearer token
+async function call(spec) {
+  const t = tokens(); if (!t) { show("Sign in first", "bad"); return; }
+  const [method, path] = spec.split(" ");
+  const r = await fetch(cfg.apiBase + path, { method, headers: { Authorization: "Bearer " + t.access_token } });
+  const body = await r.text();
+  let json; try { json = JSON.parse(body); } catch { json = body; }
+  show({ request: spec, status: r.status, wwwAuthenticate: r.headers.get("WWW-Authenticate"), body: json }, r.ok ? "ok" : "bad");
+}
+
+// 4. Revoke: the API's local JWT check keeps accepting the token (until exp); introspection rejects it at once.
+async function revoke() {
+  const t = tokens(); if (!t) return;
+  const m = await discovery();
+  const r = await fetch(m.revocation_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: cfg.clientId, token: t.access_token, token_type_hint: "access_token" }) });
+  show(r.ok ? "Access token revoked (HTTP " + r.status + "). Now try /api/orders (still 200) vs /api/orders/verified (401)." : "revoke failed: HTTP " + r.status, r.ok ? "ok" : "bad");
+}
+
+// 5. Refresh: grant_type=refresh_token. Okta rotates the refresh token for this SPA (rotation_type ROTATE).
+async function refreshTokens() {
+  if (!refreshToken) { show("No refresh token in memory. Sign in with the offline_access scope first.", "bad"); return; }
+  const m = await discovery();
+  const previous = refreshToken;
+  const r = await fetch(m.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: cfg.clientId, refresh_token: refreshToken }) });
+  const t = await r.json();
+  if (!r.ok) { show(t, "bad"); return; }
+  persistTokens(t);
+  let note = "No new refresh token in the response.";
+  if (t.refresh_token) {
+    note = t.refresh_token !== previous
+      ? "Refresh token rotated (the new one is in memory; the previous one is invalid)."
+      : "A refresh token was returned and matches the previous value.";
+  }
+  const at = decode(t.access_token);
+  show({
+    note,
+    access_token_exp: at.exp,
+    access_token_iat: at.iat,
+    access_token_exp_local: at.exp ? new Date(at.exp * 1000).toString() : undefined,
+    expires_in: t.expires_in,
+    scope: t.scope
+  }, "ok");
+  // Re-render the decoded-token panes only; do not overwrite the result box.
+  const stored = tokens();
+  $("id").textContent = stored ? JSON.stringify(decode(stored.id_token), null, 2) : "";
+  $("at").textContent = stored ? JSON.stringify(decode(stored.access_token), null, 2) : "";
+}
+
+// 6. Revoke the refresh token, then Refresh tokens should fail with invalid_grant.
+async function revokeRefresh() {
+  if (!refreshToken) { show("No refresh token in memory.", "bad"); return; }
+  const m = await discovery();
+  const r = await fetch(m.revocation_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: cfg.clientId, token: refreshToken, token_type_hint: "refresh_token" }) });
+  show(r.ok
+    ? "Refresh token revoked (HTTP " + r.status + "). Click Refresh tokens: Okta should return invalid_grant. Okta may also revoke access tokens issued with that refresh token — try /api/orders/verified."
+    : "revoke failed: HTTP " + r.status, r.ok ? "ok" : "bad");
+}
+
+async function logout() {
+  const t = tokens(); const m = await discovery();
+  sessionStorage.removeItem("tokens");
+  refreshToken = null;
+  if (!t) { render(); show("Not signed in."); return; }
+  location.assign(m.end_session_endpoint + "?" + new URLSearchParams({ id_token_hint: t.id_token, post_logout_redirect_uri: redirectUri }));
+}
+
+$("scopes").value = cfg.scopes;
+$("login").onclick = login;
+$("logout").onclick = logout;
+$("revoke").onclick = revoke;
+$("refresh").onclick = refreshTokens;
+$("revoke-refresh").onclick = revokeRefresh;
+document.querySelectorAll("[data-call]").forEach((b) => (b.onclick = () => call(b.dataset.call)));
+handleRedirect().then(render).catch((e) => show(String(e), "bad"));

@@ -1,0 +1,2 @@
+# Caddy's own local CA: for testing without public DNS (browsers warn unless you trust Caddy's root).
+tls internal

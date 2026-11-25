@@ -1,0 +1,9 @@
+# Copy to local.properties (git-ignored) and fill in your values. Android Studio adds sdk.dir itself.
+# Shared training org: use YOUR authorization server ({px}-as) and YOUR native app ({px}-lab-mobile).
+# Personal trial org: issuer=https://{yourOktaDomain}/oauth2/default
+issuer=https://{yourOktaDomain}/oauth2/{authServerId}
+clientId={MOBILE_CLIENT_ID}
+signInRedirectUri=com.example.oktalab:/login
+signOutRedirectUri=com.example.oktalab:/logout
+# Lab 7.3: set to true to put stored tokens behind a fingerprint / face prompt.
+requireBiometric=false

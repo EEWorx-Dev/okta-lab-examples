@@ -1,0 +1,5 @@
+# TLS-ALPN-01 only: port 443 reaches this Caddy through TLS passthrough, port 80 belongs to another proxy.
+issuer acme {
+	dir {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	disable_http_challenge
+}

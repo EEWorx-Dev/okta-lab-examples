@@ -1,0 +1,10 @@
+# Standalone VPS: this stack's Caddy owns the public ports. Use with COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml
+services:
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+  frps:
+    ports:
+      - "7000:7000"          # optional direct frpc port; remove if you only use WebSocket over 443

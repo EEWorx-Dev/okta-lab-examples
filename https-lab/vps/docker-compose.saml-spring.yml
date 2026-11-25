@@ -1,0 +1,14 @@
+# Optional: serve the Spring Boot SAML SP at saml.$LAB_DOMAIN instead of the Node SP.
+# Does not change the default stack. Append it to whatever COMPOSE_FILE you already use, for example:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml:docker-compose.saml-spring.yml
+#   docker compose up -d --build saml-sp
+# Hostname, port, APP_BASE_URL and trainer.env stay on the base saml-sp service. See day01-saml-sp-spring/README.md.
+services:
+  saml-sp:
+    build: ../../day01-saml-sp-spring
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:$${PORT}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s

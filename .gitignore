@@ -1,0 +1,69 @@
+# Secrets and local environment (keep *.env.example)
+trainer.env
+trainer.env.*
+!trainer.env.example
+!**/trainer.env.example
+*.env
+!*.env.example
+!.env.example
+!**/.env.example
+okta-lab.env
+v17-trainer.env
+local.properties
+
+# Filenames that look like secret material, except the empty placeholder dir
+*secret*
+!https-lab/vps/secrets/
+!https-lab/vps/secrets/.gitignore
+
+# Private keys and Java/Android credential stores
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+id_rsa
+id_rsa.*
+sp-credentials/
+
+# Build and dependencies
+target/
+build/
+.gradle/
+node_modules/
+dist/
+out/
+coverage/
+*.class
+*.apk
+*.aab
+*.ipa
+*.war
+*.ear
+
+# Keep the Gradle wrapper jar
+!gradle/wrapper/gradle-wrapper.jar
+!**/gradle-wrapper.jar
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*~
+.project
+.classpath
+.settings/
+*.code-workspace
+
+# Generated archives and logs
+*.zip
+*.tgz
+*.tar
+*.tar.gz
+*.7z
+*.log

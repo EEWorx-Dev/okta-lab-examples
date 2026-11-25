@@ -1,0 +1,5 @@
+# Wildcard certificate by DNS-01 on Cloudflare. CF_API_TOKEN: Zone:DNS:Edit on the eeworx.dev zone only.
+tls {
+	dns cloudflare {env.CF_API_TOKEN}
+	resolvers 1.1.1.1 8.8.8.8
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Okta lab SAML SP (Spring Boot)</title>
+  <style>body{font:15px system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 1em}
+code,pre{background:#f4f4f4;padding:2px 4px}
+pre{padding:1em;overflow:auto;white-space:pre-wrap}
+table{border-collapse:collapse}
+td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}
+.err{background:#fde8e8;border:1px solid #e4a0a0;padding:0.8em 1em;margin:1em 0}
+a.btn{display:inline-block;background:#1668e3;color:#fff;text-decoration:none;padding:8px 14px;border-radius:4px}
+button.link{background:none;border:none;color:#1668e3;font:inherit;cursor:pointer;padding:0;text-decoration:underline}</style>
+</head>
+<body>
+  <h1>Okta lab SAML SP (Spring Boot)</h1>
+
+  <div class="err" th:if="${error}">
+    <p>SAML response rejected (or the sign-in did not complete).</p>
+    <p>Check: ACS URL and Audience in Okta equal the values below; the metadata URL is this app's;
+       clocks are in sync (2-minute skew is allowed); and on https the session cookie is SameSite=None
+       so the ACS POST can send InResponseTo. See the README, "Common errors".</p>
+  </div>
+
+  <p th:if="${signedIn}">
+    Signed in as <b th:text="${nameId}">user</b>.
+    <a href="/profile">View assertion details</a>.
+    <form th:action="@{/logout}" method="post" style="display:inline">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <button type="submit" class="link">Sign out</button>
+    </form>
+    <span th:if="${sloEnabled}"> (SAML Single Logout is enabled)</span>
+    <span th:unless="${sloEnabled}"> (local logout; SLO needs SP_KEY_FILE)</span>
+  </p>
+  <p th:unless="${signedIn}">
+    Not signed in.
+    <a th:if="${idpConfigured}" class="btn" href="/saml/login">Sign in with Okta (SP-initiated)</a>
+    <span th:if="${idpConfigured}"> or click the tile on your Okta dashboard (IdP-initiated).</span>
+    <span th:unless="${idpConfigured}">Set <code>OKTA_SAML_METADATA_URL</code> (Okta app &gt; Sign On &gt; Metadata URL) and restart before signing in.</span>
+  </p>
+
+  <h2>Values for your Okta SAML app</h2>
+  <table>
+    <tr><th>Single sign-on URL (ACS)</th><td><code th:text="${acs}">acs</code></td></tr>
+    <tr><th>Audience URI (SP Entity ID)</th><td><code th:text="${entityId}">entity</code></td></tr>
+    <tr><th>Single Logout URL (optional)</th><td><code th:text="${slo}">slo</code></td></tr>
+    <tr><th>SP metadata</th><td><a th:href="@{/saml/metadata}" th:text="${metadata}">metadata</a></td></tr>
+    <tr><th>IdP configured</th><td th:text="${idpConfigured} ? 'yes' : 'no: set OKTA_SAML_METADATA_URL'">no</td></tr>
+  </table>
+</body>
+</html>

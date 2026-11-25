@@ -1,0 +1,12 @@
+# Okta IAM training: one HTTPS front door for every lab hostname under LAB_DOMAIN (default okta-lab.eeworx.dev).
+#   Trainer instance (containers on this VPS):  <app>.LAB_DOMAIN
+#   Participants (their laptops via frp):       <px>-<app>.LAB_DOMAIN
+# One wildcard certificate covers both (LAB_TLS_MODE = gcloud | cloudflare | internal).
+{
+	email {$ACME_EMAIL}
+}
+
+*.{$LAB_DOMAIN}, {$LAB_DOMAIN} {
+	import tls/{$LAB_TLS_MODE}.caddy
+	import routes.caddy
+}

@@ -1,0 +1,25 @@
+# ALTERNATIVE (not tested): Cloudflare Tunnel instead of the frp relay, one named tunnel per participant.
+# Prerequisites (see README.md here): eeworx.dev's DNS moved to Cloudflare, and an edge certificate that covers
+# *.okta-lab.eeworx.dev (Advanced Certificate Manager; free Universal SSL covers only eeworx.dev and *.eeworx.dev,
+# so with free SSL use LAB_DOMAIN=eeworx.dev and hostnames like jd-saml.eeworx.dev instead).
+#
+# Trainer, once per participant (cloudflared logged in to the eeworx.dev zone):
+#   cloudflared tunnel create jd-lab
+#   for h in saml oidc api event-hook token-hook; do
+#     cloudflared tunnel route dns jd-lab jd-$h.okta-lab.eeworx.dev; done
+#   -> send the participant ~/.cloudflared/<TUNNEL_ID>.json privately (it is that tunnel's credential)
+# Participant: replace jd and <TUNNEL_ID>, then:  cloudflared tunnel --config config.yml run
+tunnel: <TUNNEL_ID>
+credentials-file: /path/to/<TUNNEL_ID>.json
+ingress:
+  - hostname: jd-saml.okta-lab.eeworx.dev
+    service: http://localhost:8084
+  - hostname: jd-oidc.okta-lab.eeworx.dev
+    service: http://localhost:8080
+  - hostname: jd-api.okta-lab.eeworx.dev
+    service: http://localhost:8081
+  - hostname: jd-event-hook.okta-lab.eeworx.dev
+    service: http://localhost:8082
+  - hostname: jd-token-hook.okta-lab.eeworx.dev
+    service: http://localhost:8083
+  - service: http_status:404

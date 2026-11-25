@@ -1,0 +1,47 @@
+# Shared routing for every Caddyfile variant (imported inside a site block).
+encode gzip
+
+header Strict-Transport-Security "max-age=31536000"
+
+@saml host saml.{$LAB_DOMAIN}
+handle @saml {
+	reverse_proxy saml-sp:8084
+}
+@oidc host oidc.{$LAB_DOMAIN}
+handle @oidc {
+	reverse_proxy oidc-client:8080
+}
+@api host api.{$LAB_DOMAIN}
+handle @api {
+	reverse_proxy orders-api:8081
+}
+@spa host spa.{$LAB_DOMAIN}
+handle @spa {
+	reverse_proxy spa:8085
+}
+@evhook host event-hook.{$LAB_DOMAIN}
+handle @evhook {
+	reverse_proxy event-hook:8082
+}
+@tkhook host token-hook.{$LAB_DOMAIN}
+handle @tkhook {
+	reverse_proxy token-hook:8083
+}
+# frpc control channel (WebSocket over 443), used by participant/lab-tunnel.sh
+@frp host frp.{$LAB_DOMAIN}
+handle @frp {
+	reverse_proxy frps:7000
+}
+@apex host {$LAB_DOMAIN}
+handle @apex {
+	respond "Okta IAM training lab front door. Trainer apps: saml, oidc, api, spa, event-hook, token-hook. Participants: <px>-<app>." 200
+}
+# Everything else is a participant name: frps routes it to that participant's laptop.
+handle {
+	reverse_proxy frps:8080
+}
+
+# An app container that is not running (for example oidc-client/orders-api/spa before trainer.env is filled in).
+handle_errors 502 503 504 {
+	respond "{http.request.host}: this lab app is not running yet. Trainer: fill in trainer.env, then docker compose up -d (with COMPOSE_PROFILES=okta for oidc/api/spa)." 503
+}

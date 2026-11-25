@@ -1,0 +1,21 @@
+# Behind an existing Traefik that owns ports 80/443 (recommended there): Caddy keeps its own Let's Encrypt
+# certificates and Traefik passes TLS for LAB_DOMAIN names straight through by SNI. Traefik's config is not changed:
+# its Docker provider picks up these labels. Other hostnames on that Traefik are not affected.
+#   .env: CADDYFILE=Caddyfile.http01  ACME_CHALLENGE=alpn  COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml
+# Port 80 stays with Traefik, so Caddy proves control with TLS-ALPN-01 on 443. Traefik >= 3.1 lets this challenge
+# through to passthrough routers only while it has no TLS-challenge resolver of its own (an HTTP-01 resolver is fine);
+# otherwise Traefik needs entryPoints.websecure.allowACMEByPass=true, or use alternative B (traefik-labels.sh).
+# Plain YAML on purpose (no anchors/tags): hosting panels such as Hostinger Docker Manager parse these files.
+services:
+  caddy:
+    # Wait until Traefik has registered the passthrough route before Caddy asks for certificates,
+    # otherwise the first TLS-ALPN-01 checks hit Traefik itself and fail.
+    command: ["sh", "-c", "sleep 15 && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: okta-lab_default
+      traefik.tcp.routers.okta-lab.entrypoints: websecure
+      traefik.tcp.routers.okta-lab.rule: "HostSNI(`${LAB_DOMAIN:-okta-lab.eeworx.dev}`) || HostSNIRegexp(`^[a-z0-9-]+\\.${LAB_DOMAIN:-okta-lab.eeworx.dev}$$`)"
+      traefik.tcp.routers.okta-lab.tls.passthrough: "true"
+      traefik.tcp.routers.okta-lab.service: okta-lab
+      traefik.tcp.services.okta-lab.loadbalancer.server.port: "443"

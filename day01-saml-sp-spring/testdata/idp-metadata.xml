@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Minimal test IdP metadata for local checks (not a real Okta org).
+     Used with: OKTA_SAML_METADATA_FILE=testdata/idp-metadata.xml
+     The matching private key is not in this pack. -->
+<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+                     entityID="http://localhost:9999/idp">
+  <md:IDPSSODescriptor WantAuthnRequestsSigned="false"
+                       protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+    <md:KeyDescriptor use="signing">
+      <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+        <ds:X509Data>
+          <ds:X509Certificate>MIIDGTCCAgGgAwIBAgIUZ99RNGROyXi4elNrIjdGhiJAPv0wDQYJKoZIhvcNAQELBQAwHDEaMBgGA1UEAwwRb2t0YS1sYWItdGVzdC1pZHAwHhcNMjYxMTI1MDM0NzEzWhcNMzYxMTIyMDM0NzEzWjAcMRowGAYDVQQDDBFva3RhLWxhYi10ZXN0LWlkcDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAMhpwAuW7TTkIZX1ooEBQEk43oIChugtaDzI39Sw6PLDvjldrM01yZmwRB12r98hG7q2R5YJoPemzHRrrlFbE7SpoNmUoaydmBYWau9ESZuRAk7EjTtfebkBPnGdUnvrTJriObJMdEUx67GPgyAD9i4tZHpCQ6/LAjt6dhIM+1uRI3r23CChg0d6bPBseMTBFhuFfzoAcxwmtvkQlT9HhRgePZwExW09TeV874Kg9118hRT1kPgu8jvk4CZ7hwqrXtSi9NANuaN95xvA+7YYH8bISJqpFLM3RKUr29QjgWL8xiyUOZn3P3LW6bqkcV/Z/3s+GeDf5Eer9J5/FGjNxskCAwEAAaNTMFEwHQYDVR0OBBYEFDG7fy97N+w0iO49DhkjcmqWdbL1MB8GA1UdIwQYMBaAFDG7fy97N+w0iO49DhkjcmqWdbL1MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBADsJtgRGFUSkXEtIZe/kKZ9j35EgMoMuyhoEhGTRykXHnyLrBSkG4G2wAWXHax4KCtqVK/4CaDdaiq1ZapVt5EQFGtnLgT79LtzpQi1kj/t2wgzK4KrQL4bqj4+brqN7k6Hw0h6qoZz4hGK33X0Oue7pJasiRGFecr47kuT5dV0M5M6x0feg2G8NEHoWEfZ5tRYO5D7ASq3bTanIFURSXl/3Z2W/+xtp0ZSWLB2XwoLQ9b7hQh+wWIBndEoAsY7U3zYt7L2/9Tgl6QsEPDoFYfFtr16QAUGtIbSfZO5HfuYNNlfANW0mFg0EwvAmkSTWQ+Hvnl2ohbRxBG+Z/9uLmcM=</ds:X509Certificate>
+        </ds:X509Data>
+      </ds:KeyInfo>
+    </md:KeyDescriptor>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>
+    <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+                            Location="http://localhost:9999/idp/sso"/>
+    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+                            Location="http://localhost:9999/idp/slo"/>
+  </md:IDPSSODescriptor>
+</md:EntityDescriptor>

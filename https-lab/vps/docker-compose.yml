@@ -1,0 +1,109 @@
+# Okta IAM training: HTTPS lab front door + trainer demo instance + participant relay.
+#   cp .env.example .env && cp trainer.env.example trainer.env   (fill both, chmod 600)
+#   docker compose up -d --build
+#   ./smoke-test.sh
+# Plain YAML only (no anchors or custom tags), so hosting panels that parse compose files (e.g. Hostinger Docker Manager) can read it.
+# Standalone VPS (this Caddy owns 80/443): COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml in .env
+# Behind an existing Traefik on 80/443: CADDYFILE=Caddyfile.traefik, ./traefik-labels.sh,
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml in .env.
+# oidc-client and orders-api are in profile "okta": set COMPOSE_PROFILES=okta once trainer.env has the Okta values.
+name: okta-lab
+
+services:
+  caddy:
+    build: ./caddy
+    restart: unless-stopped
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN:-okta-lab.eeworx.dev}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      LAB_TLS_MODE: ${LAB_TLS_MODE:-gcloud}
+      GCP_PROJECT: ${GCP_PROJECT:-}
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/gcp-dns.json
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      ACME_CHALLENGE: ${ACME_CHALLENGE:-http}       # Caddyfile.http01 only: http or alpn
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro   # Caddyfile (wildcard, DNS-01) or Caddyfile.http01 (no DNS creds)
+      - ./routes.caddy:/etc/caddy/routes.caddy:ro
+      - ./tls:/etc/caddy/tls:ro
+      - ./issuer:/etc/caddy/issuer:ro
+      - ./secrets:/secrets:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [frps]
+
+  frps:
+    build: ./frps
+    restart: unless-stopped
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN:-okta-lab.eeworx.dev}
+      FRP_TOKEN: ${FRP_TOKEN:?set FRP_TOKEN in .env (openssl rand -hex 24)}
+
+  saml-sp:
+    restart: unless-stopped
+    env_file: trainer.env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    build: ../../day01-saml-sp
+    environment:
+      PORT: "8084"
+      APP_BASE_URL: https://saml.${LAB_DOMAIN:-okta-lab.eeworx.dev}
+
+  oidc-client:
+    profiles: [okta]         # needs a real OKTA_ISSUER in trainer.env; start with COMPOSE_PROFILES=okta
+    build: ../../day01-spring-web-login
+    restart: unless-stopped
+    env_file: trainer.env
+    environment:
+      PORT: "8080"
+      APP_BASE_URL: https://oidc.${LAB_DOMAIN:-okta-lab.eeworx.dev}
+
+  orders-api:
+    profiles: [okta]         # needs a real OKTA_ISSUER in trainer.env; start with COMPOSE_PROFILES=okta
+    build: ../../day05-resource-server
+    restart: unless-stopped
+    env_file: trainer.env
+    environment:
+      PORT: "8081"
+
+  spa:
+    profiles: [okta]         # v1.7 3-actor demo: browser SPA (PKCE) -> orders-api; SPA_CLIENT_ID in trainer.env
+    build: ../../day05-spa-client
+    restart: unless-stopped
+    env_file: trainer.env
+    environment:
+      PORT: "8085"
+      SPA_API_BASE: https://api.${LAB_DOMAIN:-okta-lab.eeworx.dev}
+
+  event-hook:
+    restart: unless-stopped
+    env_file: trainer.env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    build: ../../day06-event-hook
+    environment:
+      PORT: "8082"
+      APP_BASE_URL: https://event-hook.${LAB_DOMAIN:-okta-lab.eeworx.dev}
+
+  token-hook:
+    restart: unless-stopped
+    env_file: trainer.env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    build: ../../day06-token-hook
+    environment:
+      PORT: "8083"
+      APP_BASE_URL: https://token-hook.${LAB_DOMAIN:-okta-lab.eeworx.dev}
+
+volumes:
+  caddy_data:
+  caddy_config:

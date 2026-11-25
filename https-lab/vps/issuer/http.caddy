@@ -1,0 +1,4 @@
+# HTTP-01 and TLS-ALPN-01 (ports 80 and 443 reach this Caddy). ACME_CA defaults to Let's Encrypt production.
+issuer acme {
+	dir {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+}

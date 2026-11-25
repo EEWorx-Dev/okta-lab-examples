@@ -1,0 +1,14 @@
+# frp server for participant laptops. Caddy terminates TLS for *.okta-lab.eeworx.dev and forwards
+#   frp.okta-lab.eeworx.dev            -> frps:7000 (participants' frpc control connection, WebSocket over 443)
+#   {px}-<app>.okta-lab.eeworx.dev    -> frps:8080 (HTTP vhosts; frps picks the participant by subdomain)
+bindPort = 7000
+vhostHTTPPort = 8080
+subDomainHost = "{{ .Envs.LAB_DOMAIN }}"
+auth.method = "token"
+auth.token = "{{ .Envs.FRP_TOKEN }}"
+# Caddy already provides TLS; frp's own TLS is still accepted for the optional direct port 7000.
+transport.tls.force = false
+log.to = "console"
+log.level = "info"
+# custom404Page lets participants see why a name is not connected
+custom404Page = "/etc/frp/not-connected.html"
