@@ -4,6 +4,16 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.io.IOException;
+import java.util.LinkedHashSet;
+import java.util.stream.Collectors;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -74,6 +84,8 @@ public class OrdersApiApplication {
                 throw new BadOpaqueTokenException("token audience is not " + audience);
             }
             List<GrantedAuthority> authorities = new ArrayList<>(p.getAuthorities());   // SCOPE_* from "scope"
+            addScopeAuthorities(authorities, p.getAttribute("scope"));
+            addScopeAuthorities(authorities, p.getAttribute("scp"));
             authorities.addAll(permissions(p.getAttribute("permissions")));            // PERM_* from custom claim
             return new DefaultOAuth2AuthenticatedPrincipal(p.getName(), p.getAttributes(), authorities);
         };
@@ -84,18 +96,81 @@ public class OrdersApiApplication {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
             List<GrantedAuthority> authorities = new ArrayList<>();
-            List<String> scp = jwt.getClaimAsStringList("scp");
-            if (scp != null) scp.forEach(s -> authorities.add(new SimpleGrantedAuthority("SCOPE_" + s)));
+            addScopeAuthorities(authorities, jwt.getClaim("scp"));
+            addScopeAuthorities(authorities, jwt.getClaimAsString("scope"));
             authorities.addAll(permissions(jwt.getClaim("permissions")));
             return authorities;
         });
         return converter;
     }
 
+    private static final Logger log = LoggerFactory.getLogger(OrdersApiApplication.class);
+
     static List<GrantedAuthority> permissions(Object claim) {
         List<GrantedAuthority> out = new ArrayList<>();
         if (claim instanceof Collection<?> c) c.forEach(p -> out.add(new SimpleGrantedAuthority("PERM_" + p)));
         return out;
+    }
+
+    // Okta JWTs use "scp" (array); introspection may return "scope" (space-delimited) or "scp".
+    static void addScopeAuthorities(List<GrantedAuthority> out, Object scopeAttr) {
+        Collection<?> items;
+        if (scopeAttr instanceof String s) items = List.of(s.trim().split("\\s+"));
+        else if (scopeAttr instanceof Collection<?> c) items = c;
+        else return;
+        var have = out.stream().map(GrantedAuthority::getAuthority).collect(Collectors.toCollection(LinkedHashSet::new));
+        for (Object s : items) {
+            String name = String.valueOf(s).trim();
+            if (name.isEmpty()) continue;
+            String a = name.startsWith("SCOPE_") ? name : "SCOPE_" + name;
+            if (have.add(a)) out.add(new SimpleGrantedAuthority(a));
+        }
+    }
+
+    static String authorityList(Authentication auth) {
+        if (auth == null) return "";
+        return auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).sorted().collect(Collectors.joining(", "));
+    }
+
+    static String inferMissingAuthority(String uri, Authentication auth) {
+        var have = auth == null ? List.<String>of()
+            : auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
+        if (uri != null && uri.startsWith("/introspect") && !have.contains("SCOPE_orders:read")) return "SCOPE_orders:read";
+        if (uri != null && uri.startsWith("/api/orders")) {
+            if (!have.contains("SCOPE_orders:read")) return "SCOPE_orders:read";
+            if (uri.contains("/verified") || uri.equals("/api/orders") || uri.equals("/api/orders/")) {
+                if (!have.contains("PERM_orders:read")) return "PERM_orders:read";
+            }
+        }
+        return null;
+    }
+
+    static void writeOAuthError(HttpServletResponse res, int status, String error, String description) throws IOException {
+        res.setStatus(status);
+        res.setContentType("application/json");
+        res.setHeader("WWW-Authenticate",
+            "Bearer error=\"" + error + "\", error_description=\"" + description.replace("\\", "\\\\").replace("\"", "'") + "\"");
+        String descJson = description.replace("\\", "\\\\").replace("\"", "\\\"");
+        res.getWriter().write("{\"error\":\"" + error + "\",\"error_description\":\"" + descJson + "\"}");
+    }
+
+    static void oauthErrors(HttpSecurity http) throws Exception {
+        http.exceptionHandling(e -> e
+            .authenticationEntryPoint((req, res, ex) -> {
+                String desc = ex.getMessage() == null ? "token is not active" : ex.getMessage();
+                log.info("401 {} {}", req.getMethod(), req.getRequestURI());
+                writeOAuthError(res, 401, "invalid_token", desc);
+            })
+            .accessDeniedHandler((req, res, ex) -> {
+                var auth = SecurityContextHolder.getContext().getAuthentication();
+                String missing = inferMissingAuthority(req.getRequestURI(), auth);
+                String authorities = authorityList(auth);
+                String desc = (missing == null)
+                    ? "Access denied. Token authorities: [" + authorities + "]"
+                    : "Missing authority " + missing + ". Token authorities: [" + authorities + "]";
+                log.info("403 {} {} missing={} authorities=[{}]", req.getMethod(), req.getRequestURI(), missing, authorities);
+                writeOAuthError(res, 403, "insufficient_scope", desc);
+            }));
     }
 
     static void cors(HttpSecurity http, String origins) throws Exception {
@@ -115,6 +190,7 @@ public class OrdersApiApplication {
     SecurityFilterChain introspectionOnly(HttpSecurity http, OpaqueTokenIntrospector introspector,
                                           @Value("${app.cors-allowed-origins:}") String origins) throws Exception {
         cors(http, origins);
+        oauthErrors(http);
         http.securityMatcher("/introspect/**")
             .authorizeHttpRequests(auth -> auth.anyRequest().hasAuthority("SCOPE_orders:read"))
             .oauth2ResourceServer(oauth2 -> oauth2.opaqueToken(o -> o.introspector(introspector)));
@@ -125,6 +201,7 @@ public class OrdersApiApplication {
     @Bean @Order(2)
     SecurityFilterChain api(HttpSecurity http, @Value("${app.cors-allowed-origins:}") String origins) throws Exception {
         cors(http, origins);
+        oauthErrors(http);
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/healthz").permitAll()
                 .requestMatchers("/api/orders/**").hasAuthority("SCOPE_orders:read")
@@ -145,9 +222,28 @@ public class OrdersApiApplication {
 
     @ExceptionHandler(BadOpaqueTokenException.class)
     ResponseEntity<Map<String, String>> inactive(BadOpaqueTokenException e) {
+        String desc = e.getMessage() == null ? "token is not active" : e.getMessage();
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
             .header("WWW-Authenticate", "Bearer error=\"invalid_token\", error_description=\"token is not active\"")
-            .body(Map.of("error", "invalid_token", "detail", e.getMessage()));
+            .body(Map.of("error", "invalid_token", "error_description", desc, "detail", desc));
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<Map<String, String>> denied(AccessDeniedException e, HttpServletRequest req) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        String authorities = authorityList(auth);
+        // Method security (@PreAuthorize PERM_*) lands here; say which permission is missing.
+        String missing = inferMissingAuthority(req.getRequestURI(), auth);
+        if (missing == null && "POST".equals(req.getMethod()) && !authorities.contains("PERM_orders:create")) missing = "PERM_orders:create";
+        if (missing == null && "DELETE".equals(req.getMethod()) && !authorities.contains("PERM_orders:delete")) missing = "PERM_orders:delete";
+        if (missing == null && !authorities.contains("PERM_orders:read")) missing = "PERM_orders:read";
+        String desc = (missing == null)
+            ? "Access denied. Token authorities: [" + authorities + "]"
+            : "Missing authority " + missing + ". Token authorities: [" + authorities + "]";
+        log.info("403 method-security {} {} missing={} authorities=[{}]", req.getMethod(), req.getRequestURI(), missing, authorities);
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+            .header("WWW-Authenticate", "Bearer error=\"insufficient_scope\", error_description=\"" + desc.replace("\"", "'") + "\"")
+            .body(Map.of("error", "insufficient_scope", "error_description", desc));
     }
 
     @GetMapping("/healthz")

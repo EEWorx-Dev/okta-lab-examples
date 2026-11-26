@@ -9,4 +9,10 @@ window.LAB_CONFIG = {
   scopes:   "${SPA_SCOPES:-openid profile email orders:read offline_access}"
 };
 CFG
-exec caddy file-server --listen ":${PORT:-8085}" --root /srv
+cat > /tmp/Caddyfile <<CADDY
+:${PORT:-8085}
+root * /srv
+header Cache-Control "no-store"
+file_server
+CADDY
+exec caddy run --config /tmp/Caddyfile --adapter caddyfile

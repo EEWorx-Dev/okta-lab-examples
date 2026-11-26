@@ -1,4 +1,4 @@
-# OIDC custom claims, permissions and token introspection (trainer examples, v1.7.1)
+# OIDC custom claims, permissions and token introspection (trainer examples, v1.7.2)
 
 Three actors: **Okta** (authorization server `default`), the **Orders API** (`day05-resource-server`,
 `https://api.okta-lab.eeworx.dev`) and two clients: the server-side **web app** (`day01-spring-web-login`,
@@ -88,6 +88,14 @@ curl -s "${H[@]}" -X POST https://{yourOktaDomain}/api/v1/authorizationServers/{
 - Okta checks only the syntax when you save a claim. If an expression fails while a token is being minted, Okta leaves that
   claim out and writes `user_claim_evaluation_failure` to the System Log; sign-in still works. After a test sign-in, check
   System Log: `eventType eq "app.oauth2.as.token.grant.access_token"` and search for `claim_evaluation`.
+  This happened on the isolated **Orders API** server: Elisha is in Customers, that group has `permissions=["orders:read"]`,
+  and the access token had `scp` including `orders:read` plus `groups` and `department`, but **no `permissions` claim**.
+  Expression A was omitted at mint time. The Orders API's `@PreAuthorize("hasAuthority('PERM_orders:read')")` then returned
+  403, and Spring reported it as `insufficient_scope` (easy to confuse with a missing scope). The Orders AS `permissions`
+  and `app_permissions` claims now use expression B (`isMemberOfGroupName`), which already existed as `permissions_static`
+  on `default`. Sign out and in again to get a new token; an existing token keeps the old claims.
+  The API now returns a JSON body and `WWW-Authenticate` that name the missing authority, e.g. `PERM_orders:read`, and
+  list the authorities that were present.
 - Custom claims only work on a custom authorization server (`/oauth2/default` or your own), not the org server.
 - Token Preview (Authorization server > Token Preview) evaluates claims for any user without signing in. It does not run
   inline hooks.
@@ -231,7 +239,7 @@ from it. `default` stays as it is, so the trainer web app (`oidc.okta-lab.eeworx
 `api://orders`. Then on its tabs:
 1. **Scopes:** add `orders:read`, `orders:create`, `orders:delete`.
 2. **Claims:** add `groups` (Groups, Matches regex `.*`), `department` (`user.department`) and the permissions expression
-   from section 2A, as an access token claim `permissions` and an ID token claim `app_permissions`.
+   from section 2B (`isMemberOfGroupName`; expression A was omitted from minted tokens on this server), as an access token claim `permissions` and an ID token claim `app_permissions`.
 3. **Access Policies:** Add Policy "Orders clients", Assign to *The following clients*: the SPA (and the API's own app).
    Add Rule: Authorization Code, any user assigned to the app, any scopes. Set the rule's refresh token lifetime
    (unlimited / a 7-day window is fine for the lab).

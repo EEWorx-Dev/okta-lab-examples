@@ -70,14 +70,26 @@ function render() {
   }
 }
 
-// 3. Call the API with the access token as a Bearer token
+function parseWwwAuthenticate(h) {
+  const out = {};
+  if (!h) return out;
+  for (const m of h.matchAll(/([a-zA-Z_]+)=(?:"([^"]*)"|([^\s,]+))/g)) out[m[1]] = m[2] ?? m[3];
+  return out;
+}
+
+// 3. Call the API with the access token as a Bearer token.
+// Always show the real HTTP status plus error / error_description from WWW-Authenticate or the body.
 async function call(spec) {
   const t = tokens(); if (!t) { show("Sign in first", "bad"); return; }
   const [method, path] = spec.split(" ");
   const r = await fetch(cfg.apiBase + path, { method, headers: { Authorization: "Bearer " + t.access_token } });
-  const body = await r.text();
-  let json; try { json = JSON.parse(body); } catch { json = body; }
-  show({ request: spec, status: r.status, wwwAuthenticate: r.headers.get("WWW-Authenticate"), body: json }, r.ok ? "ok" : "bad");
+  const raw = await r.text();
+  let json; try { json = raw ? JSON.parse(raw) : ""; } catch { json = raw; }
+  const wwwAuthenticate = r.headers.get("WWW-Authenticate");
+  const parsed = parseWwwAuthenticate(wwwAuthenticate);
+  const error = parsed.error || (json && json.error) || undefined;
+  const error_description = parsed.error_description || (json && json.error_description) || (json && json.detail) || undefined;
+  show({ request: spec, status: r.status, error, error_description, wwwAuthenticate, body: json }, r.ok ? "ok" : "bad");
 }
 
 // 4. Revoke: the API's local JWT check keeps accepting the token (until exp); introspection rejects it at once.
