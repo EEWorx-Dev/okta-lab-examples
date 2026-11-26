@@ -1,4 +1,4 @@
-# OIDC custom claims, permissions and token introspection (trainer examples, v1.7.2)
+# OIDC custom claims, permissions and token introspection (trainer examples, v1.7.3)
 
 Three actors: **Okta** (authorization server `default`), the **Orders API** (`day05-resource-server`,
 `https://api.okta-lab.eeworx.dev`) and two clients: the server-side **web app** (`day01-spring-web-login`,
@@ -92,8 +92,8 @@ curl -s "${H[@]}" -X POST https://{yourOktaDomain}/api/v1/authorizationServers/{
   and the access token had `scp` including `orders:read` plus `groups` and `department`, but **no `permissions` claim**.
   Expression A was omitted at mint time. The Orders API's `@PreAuthorize("hasAuthority('PERM_orders:read')")` then returned
   403, and Spring reported it as `insufficient_scope` (easy to confuse with a missing scope). The Orders AS `permissions`
-  and `app_permissions` claims now use expression B (`isMemberOfGroupName`), which already existed as `permissions_static`
-  on `default`. Sign out and in again to get a new token; an existing token keeps the old claims.
+  and `app_permissions` claims use expression B (`isMemberOfGroupName`) plus an `app.clientId` cap for the
+  mobile demo client (section 8). Sign out and in again to get a new token; an existing token keeps the old claims.
   The API now returns a JSON body and `WWW-Authenticate` that name the missing authority, e.g. `PERM_orders:read`, and
   list the authorities that were present.
 - Custom claims only work on a custom authorization server (`/oauth2/default` or your own), not the org server.
@@ -231,16 +231,23 @@ from it. `default` stays as it is, so the trainer web app (`oidc.okta-lab.eeworx
 | Scopes `orders:read`, `orders:create`, `orders:delete` | `scp1aar77m0yL3QgQ698`, `scp1aar5fjte4xQAK698`, `scp1aarae5gkbQvtJ698` |
 | Access claims `groups`, `department`, `permissions` | `ocl1aarcpd7rwf8b9698`, `ocl1aarbt2bckn5JQ698`, `ocl1aar4u0fpDj53L698` |
 | ID claims `groups`, `department`, `app_permissions` | `ocl1aar9yoe4WUqHf698`, `ocl1aar5k4iQuLUts698`, `ocl1aarci1oKAisgd698` |
-| Access policy "Orders clients" (only the SPA and the introspection client) | `00p1aarfekg1lFubs698` |
+| Access policy "Mobile - read only" (priority 1, only Orders Mobile (demo)) | `00p1abh35ve4BpHjb698` |
+| Rule "Mobile read-only grants" (Everyone, Authorization Code, scopes `openid profile email offline_access orders:read` only, access token 60 min, refresh token unlimited / 7-day sliding window) | `0pr1abh7ee5eK81t6698` |
+| Access policy "Orders clients" (priority 2, only the web SPA and the introspection client) | `00p1aarfekg1lFubs698` |
 | Rule "Orders lab grants" (Everyone, Authorization Code only — Okta rejects `refresh_token` in the rule's grantTypes; all scopes, access token 60 min, refresh token unlimited / 7-day sliding window) | `0pr1aar5luiNP4K8p698` |
 | SPA app "Lab Orders SPA (browser PKCE)": grant types Authorization Code + Refresh Token, `rotation_type` `ROTATE`, leeway 30s | `0oa1aaksgtqfuJMmc698` |
+| App "Orders Mobile (demo)", native public PKCE, same redirect `https://spa.okta-lab.eeworx.dev/` plus `com.eeworx.orders:/callback`, assigned to Everyone | `0oa1abh6qd0xDfVR0698` |
 
 **Admin console:** Security > API > Authorization Servers > **Add Authorization Server**: name `Orders API`, audience
 `api://orders`. Then on its tabs:
 1. **Scopes:** add `orders:read`, `orders:create`, `orders:delete`.
 2. **Claims:** add `groups` (Groups, Matches regex `.*`), `department` (`user.department`) and the permissions expression
    from section 2B (`isMemberOfGroupName`; expression A was omitted from minted tokens on this server), as an access token claim `permissions` and an ID token claim `app_permissions`.
-3. **Access Policies:** Add Policy "Orders clients", Assign to *The following clients*: the SPA (and the API's own app).
+   On this server those two claims now also cap the mobile client (see **Channel-specific authorization** below).
+3. **Access Policies:** Add Policy "Mobile - read only", priority 1, assigned only to Orders Mobile (demo), with a rule
+   that allows Authorization Code and scopes `openid profile email offline_access orders:read` only (requesting
+   `orders:create` or `orders:delete` on that client fails policy evaluation). Add Policy "Orders clients", priority 2,
+   assigned to *The following clients*: the web SPA (and the API's own app).
    Add Rule: Authorization Code, any user assigned to the app, any scopes. Set the rule's refresh token lifetime
    (unlimited / a 7-day window is fine for the lab).
    Do **not** add `refresh_token` to the rule's `grantTypes`: Okta's API returns `E0000001` and will only accept
@@ -277,6 +284,16 @@ curl -s $O/oauth2/$AS/.well-known/openid-configuration | jq '{issuer, introspect
 # Do not PUT refresh_token onto the policy rule's grantTypes (Okta rejects it). offline_access is a built-in scope.
 ```
 
+**Channel-specific authorization (v1.7.3):** the same user can get fewer permissions from the mobile client than from the web SPA.
+
+The Orders API `permissions` (access, `ocl1aar4u0fpDj53L698`) and `app_permissions` (ID, `ocl1aarci1oKAisgd698`) claims use this expression (web mapping unchanged; mobile capped to `orders:read`):
+```
+Arrays.flatten(app.clientId == "0oa1abh6qd0xDfVR0698" ? ((user.isMemberOfGroupName("FC Admins") || user.isMemberOfGroupName("Sales") || user.isMemberOfGroupName("Customers") || user.isMemberOfGroupName("Contractors")) ? {"orders:read"} : {}) : Arrays.flatten(user.isMemberOfGroupName("FC Admins") ? {"orders:read","orders:create","orders:delete","admin"} : {}, user.isMemberOfGroupName("Sales") ? {"orders:read","orders:create"} : {}, (user.isMemberOfGroupName("Customers") || user.isMemberOfGroupName("Contractors")) ? {"orders:read"} : {}))
+```
+Access-policy rules are allowlists: if the mobile app requests a scope outside its rule, Okta rejects the whole authorize request rather than dropping the extra scope from `scp`. The SPA therefore requests only the read-only scopes on that channel.
+
+**SPA demo:** https://spa.okta-lab.eeworx.dev/?client=mobile (or the in-page "Switch to Mobile (read-only)" link). Sign out and in again after a claim change. On mobile, the access token `cid` is `0oa1abh6qd0xDfVR0698`, `scp` has `orders:read` only, and `permissions` is `["orders:read"]` even for Sales or FC Admins. `GET /api/orders` is 200; `POST /api/orders` and `DELETE` are 403. The web channel (`https://spa.okta-lab.eeworx.dev/`) is unchanged.
+
 **Switching the apps (config only):** in trainer.env set
 `ORDERS_ISSUER=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}` and `ORDERS_AUDIENCE=api://orders`, then
 `docker compose up -d --build orders-api spa`. The Orders API (`okta.oauth2.issuer=${ORDERS_ISSUER:${OKTA_ISSUER}}`) then
@@ -312,6 +329,9 @@ trusts only that issuer's keys and audience, and introspects at `{ORDERS_ISSUER}
      Okta should return `invalid_grant`. Okta may also revoke access tokens issued with that refresh token —
      `GET /api/orders/verified` can go 401 even though the JWT has not expired. The existing **Revoke access token**
      button is unchanged: after a fresh sign-in, that demo still shows `/api/orders` 200 vs `/verified` 401.
+7. **Mobile vs web (channel-specific claims).** Open `https://spa.okta-lab.eeworx.dev/?client=mobile`, sign in as a
+   Sales or FC Admins user, and compare the access token with the web channel: `cid` and `permissions` differ;
+   GET is 200, create/delete are 403. Switch back to Web (the link signs out) and the same user can create again.
 
 Checked 25 Nov 2026 (local run, mock issuer, ORDERS_AUDIENCE=api://orders): `aud api://orders` 200; `aud api://default`
 401 "This aud claim is not equal to the configured audience"; `iss .../oauth2/default` 401 "The iss claim is not valid".

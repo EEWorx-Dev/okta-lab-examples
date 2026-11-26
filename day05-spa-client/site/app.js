@@ -5,6 +5,57 @@ const redirectUri = location.origin + "/";
 const $ = (id) => document.getElementById(id);
 const show = (obj, cls) => { $("result").textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2); $("result").className = cls || ""; };
 
+const CHANNEL_KEY = "labChannel";
+const MOBILE_CLIENT_ID = cfg.mobileClientId || "0oa1abh6qd0xDfVR0698";
+const MOBILE_SCOPES = cfg.mobileScopes || "openid profile email offline_access orders:read";
+
+function urlClient() {
+  const c = new URLSearchParams(location.search).get("client");
+  if (c === "mobile") return "mobile";
+  if (c === "web") return "web";
+  return null;
+}
+
+function channel() {
+  const fromUrl = urlClient();
+  if (fromUrl) {
+    sessionStorage.setItem(CHANNEL_KEY, fromUrl);
+    return fromUrl;
+  }
+  return sessionStorage.getItem(CHANNEL_KEY) === "mobile" ? "mobile" : "web";
+}
+
+function channelCfg() {
+  return channel() === "mobile"
+    ? { id: "mobile", clientId: MOBILE_CLIENT_ID, scopes: MOBILE_SCOPES, label: "Channel: Mobile (read-only)", other: "Switch to Web" }
+    : { id: "web", clientId: cfg.clientId, scopes: cfg.scopes, label: "Channel: Web", other: "Switch to Mobile (read-only)" };
+}
+
+function channelPath() {
+  return channel() === "mobile" ? "/?client=mobile" : "/";
+}
+
+function applyChannelUi() {
+  const ch = channelCfg();
+  const banner = $("channel-banner");
+  if (banner) {
+    banner.className = ch.id;
+    $("channel-label").textContent = ch.label;
+    $("switch-channel").textContent = ch.other;
+  }
+  const scopes = $("scopes");
+  if (scopes) {
+    scopes.value = ch.scopes;
+    scopes.readOnly = ch.id === "mobile";
+    scopes.title = ch.id === "mobile" ? "Mobile channel is limited to orders:read" : "";
+  }
+  // Keep the visible URL in sync after callbacks / logout (don't clobber ?code=...).
+  const p = new URLSearchParams(location.search);
+  if (!p.get("code") && !p.get("error") && location.pathname + location.search !== channelPath()) {
+    history.replaceState({}, "", channelPath());
+  }
+}
+
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const random = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 const decode = (jwt) => { try { return JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return {}; } };
@@ -28,26 +79,30 @@ function persistTokens(t) {
 
 // 1. Send the browser to Okta with a PKCE challenge
 async function login() {
+  const ch = channelCfg();
   const m = await discovery();
   const verifier = random(48), state = random(16), nonce = random(16);
   const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-  sessionStorage.setItem("pkce", JSON.stringify({ verifier, state, nonce }));
-  const q = new URLSearchParams({ client_id: cfg.clientId, response_type: "code", redirect_uri: redirectUri,
-    scope: $("scopes").value, state, nonce, code_challenge: challenge, code_challenge_method: "S256" });
+  sessionStorage.setItem(CHANNEL_KEY, ch.id);
+  sessionStorage.setItem("pkce", JSON.stringify({ verifier, state, nonce, clientId: ch.clientId }));
+  const q = new URLSearchParams({ client_id: ch.clientId, response_type: "code", redirect_uri: redirectUri,
+    scope: ch.id === "mobile" ? ch.scopes : $("scopes").value, state, nonce, code_challenge: challenge, code_challenge_method: "S256" });
   location.assign(m.authorization_endpoint + "?" + q);
 }
 
 // 2. Back from Okta with ?code=...: exchange it (with the verifier) for tokens. CORS: trusted origin in Okta.
 async function handleRedirect() {
   const p = new URLSearchParams(location.search);
-  if (p.get("error")) { show(p.get("error") + ": " + p.get("error_description"), "bad"); return; }
+  if (p.get("error")) { show(p.get("error") + ": " + p.get("error_description"), "bad"); history.replaceState({}, "", channelPath()); return; }
   if (!p.get("code")) return;
   const saved = JSON.parse(sessionStorage.getItem("pkce") || "{}");
-  history.replaceState({}, "", "/");
+  history.replaceState({}, "", channelPath());
   if (p.get("state") !== saved.state) { show("state mismatch", "bad"); return; }
+  const ch = channelCfg();
+  const clientId = saved.clientId || ch.clientId;
   const m = await discovery();
   const r = await fetch(m.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", client_id: cfg.clientId, redirect_uri: redirectUri,
+    body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri,
       code: p.get("code"), code_verifier: saved.verifier }) });
   const t = await r.json();
   if (!r.ok) { show(t, "bad"); return; }
@@ -97,7 +152,7 @@ async function revoke() {
   const t = tokens(); if (!t) return;
   const m = await discovery();
   const r = await fetch(m.revocation_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: cfg.clientId, token: t.access_token, token_type_hint: "access_token" }) });
+    body: new URLSearchParams({ client_id: channelCfg().clientId, token: t.access_token, token_type_hint: "access_token" }) });
   show(r.ok ? "Access token revoked (HTTP " + r.status + "). Now try /api/orders (still 200) vs /api/orders/verified (401)." : "revoke failed: HTTP " + r.status, r.ok ? "ok" : "bad");
 }
 
@@ -107,7 +162,7 @@ async function refreshTokens() {
   const m = await discovery();
   const previous = refreshToken;
   const r = await fetch(m.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "refresh_token", client_id: cfg.clientId, refresh_token: refreshToken }) });
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: channelCfg().clientId, refresh_token: refreshToken }) });
   const t = await r.json();
   if (!r.ok) { show(t, "bad"); return; }
   persistTokens(t);
@@ -137,25 +192,46 @@ async function revokeRefresh() {
   if (!refreshToken) { show("No refresh token in memory.", "bad"); return; }
   const m = await discovery();
   const r = await fetch(m.revocation_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: cfg.clientId, token: refreshToken, token_type_hint: "refresh_token" }) });
+    body: new URLSearchParams({ client_id: channelCfg().clientId, token: refreshToken, token_type_hint: "refresh_token" }) });
   show(r.ok
     ? "Refresh token revoked (HTTP " + r.status + "). Click Refresh tokens: Okta should return invalid_grant. Okta may also revoke access tokens issued with that refresh token — try /api/orders/verified."
     : "revoke failed: HTTP " + r.status, r.ok ? "ok" : "bad");
 }
 
+function clearLocalSession() {
+  sessionStorage.removeItem("tokens");
+  sessionStorage.removeItem("pkce");
+  refreshToken = null;
+}
+
 async function logout() {
   const t = tokens(); const m = await discovery();
-  sessionStorage.removeItem("tokens");
-  refreshToken = null;
+  clearLocalSession();
   if (!t) { render(); show("Not signed in."); return; }
   location.assign(m.end_session_endpoint + "?" + new URLSearchParams({ id_token_hint: t.id_token, post_logout_redirect_uri: redirectUri }));
 }
 
-$("scopes").value = cfg.scopes;
+// Switch Web <-> Mobile: clear tokens and sign out so the next login uses the other client.
+async function switchChannel(ev) {
+  if (ev) ev.preventDefault();
+  const next = channel() === "mobile" ? "web" : "mobile";
+  const t = tokens();
+  clearLocalSession();
+  sessionStorage.setItem(CHANNEL_KEY, next);
+  if (t) {
+    const m = await discovery();
+    location.assign(m.end_session_endpoint + "?" + new URLSearchParams({ id_token_hint: t.id_token, post_logout_redirect_uri: redirectUri }));
+    return;
+  }
+  location.assign(next === "mobile" ? "/?client=mobile" : "/");
+}
+
+applyChannelUi();
 $("login").onclick = login;
 $("logout").onclick = logout;
 $("revoke").onclick = revoke;
 $("refresh").onclick = refreshTokens;
 $("revoke-refresh").onclick = revokeRefresh;
+$("switch-channel").onclick = switchChannel;
 document.querySelectorAll("[data-call]").forEach((b) => (b.onclick = () => call(b.dataset.call)));
 handleRedirect().then(render).catch((e) => show(String(e), "bad"));

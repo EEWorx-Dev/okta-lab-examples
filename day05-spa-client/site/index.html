@@ -11,9 +11,17 @@
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     .ok { color: #070; } .bad { color: #b00; }
     input { width: 28rem; }
+    #channel-banner { padding: .6rem .9rem; margin: 0 0 1rem; border-radius: 6px; }
+    #channel-banner.web { background: #e8f1fb; }
+    #channel-banner.mobile { background: #fff3cd; }
+    #channel-banner a { margin-left: .8rem; }
   </style>
 </head>
 <body>
+  <p id="channel-banner" class="web">
+    <strong id="channel-label">Channel: Web</strong>
+    <a href="#" id="switch-channel">Switch to Mobile (read-only)</a>
+  </p>
   <h1>Orders SPA <small>(Okta + Orders API + browser)</small></h1>
   <p>Public client: Authorization Code + PKCE in the browser, no client secret. Access and ID tokens live in
      <code>sessionStorage</code> for the demo only. The refresh token (from <code>offline_access</code>) is kept
@@ -42,7 +50,7 @@
     <div><h3>ID token claims</h3><pre id="id"></pre></div>
     <div><h3>Access token claims</h3><pre id="at"></pre></div>
   </div>
-  <script src="config.js?v=1.7.2"></script>
-  <script src="app.js?v=1.7.2"></script>
+  <script src="config.js?v=1.7.3"></script>
+  <script src="app.js?v=1.7.3"></script>
 </body>
 </html>
