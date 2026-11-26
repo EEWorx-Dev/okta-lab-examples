@@ -37,6 +37,7 @@ See `https-lab/README.md` (scheme, local mkcert fallback) and `https-lab/TRAINER
 | `day02-cognito/` | 2.4 (optional) | AWS CLI scripts for the Cognito federation lab: `part-a-cognito-idp.sh`, `part-b-okta-as-idp.sh`, `cleanup.sh` (your own AWS account); trainer `okta-idp-trainer.sh`. See its README |
 | `day04-oauth-service-app/get-token.mjs` | 4.1 | `npm install && node get-token.mjs` (env vars listed at the top of the file) |
 | `day04-oauth-service-app/ServiceToken.java` | 4.1 | `java ServiceToken.java` (JDK 17+, no dependencies; key must be PKCS#8 PEM) |
+| `day04-okta-api/` | 4.2–4.8 | Management API pack: Postman collection + environment (`npx newman run okta-day04.postman_collection.json -e okta-day04.postman_environment.json --env-var apiKey=...`), `node-sdk/` (`npm install && node list-users.mjs`), `java-sdk/` (`mvn -q compile exec:java -Dmain=lab.ListUsers`), `curl/okta-api-cheatsheet.sh <section>`. STAGED users only; see its README |
 | `day05-resource-server/` | 5.4 | `OKTA_ISSUER=$OKTA_DOMAIN/oauth2/$AS_ID OKTA_AUDIENCE=$AUDIENCE mvn spring-boot:run` → :8081/api/orders (needs scope `orders:read`); public name `https://$PX-api.okta-lab.eeworx.dev` |
 | `day06-system-log/logs.mjs` | 6.1 | `LAB_PREFIX=$PX node logs.mjs 'eventType eq "user.lifecycle.create"' 24` |
 | `day06-event-hook/server.mjs` | 6.2 | `npm install && HOOK_SECRET=... LAB_PREFIX=$PX node server.mjs` → :8082/okta/events, public `https://$PX-event-hook.okta-lab.eeworx.dev/okta/events` via lab-tunnel.sh (fallback: ngrok, cloudflared) |

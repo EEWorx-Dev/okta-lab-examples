@@ -1,0 +1,2401 @@
+{
+  "info": {
+    "name": "Okta Day 4 - Management API (API/SDK track)",
+    "_postman_id": "8c2f0d1e-4d04-4a7e-9d40-0d4ae0ddd004",
+    "description": "Day 4 lab collection. Import with okta-day04.postman_environment.json. Choose authMode=ssws (apiKey) or authMode=oauth (run 0.3). Creates only STAGED users, a temporary group and an INACTIVE rule, and deletes them in the same folder. See README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Adds the Authorization header to every Management API call unless the request sets its own.",
+          "//   authMode = ssws  -> Authorization: SSWS {{apiKey}}          (API token; acts as the admin who made it)",
+          "//   authMode = oauth -> Authorization: Bearer {{accessToken}}   (OAuth for Okta; get it with \"0.3 Get token\")",
+          "// Calls to /oauth2/* and /.well-known/* never get this header.",
+          "const target = pm.variables.replaceIn(pm.request.url.toString());   // works for {{nextUrl}}-style URLs too",
+          "const own = pm.request.headers.has(\"Authorization\");",
+          "if (!own && !target.includes(\"/oauth2/\") && !target.includes(\".well-known\")) {",
+          "  const mode = (pm.variables.get(\"authMode\") || \"ssws\").toLowerCase();",
+          "  if (mode === \"oauth\") {",
+          "    const at = pm.variables.get(\"accessToken\");",
+          "    if (!at) throw new Error(\"authMode=oauth but accessToken is empty: run '0.3 Get OAuth for Okta token' first\");",
+          "    pm.request.headers.upsert({ key: \"Authorization\", value: \"Bearer \" + at });",
+          "  } else {",
+          "    const key = pm.variables.get(\"apiKey\");",
+          "    if (!key) throw new Error(\"Set apiKey (SSWS API token) in the environment, or switch authMode to oauth\");",
+          "    pm.request.headers.upsert({ key: \"Authorization\", value: \"SSWS \" + key });",
+          "  }",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after every request: warn early when the org/endpoint bucket is running low.",
+          "const lim = Number(pm.response.headers.get(\"X-Rate-Limit-Limit\"));",
+          "const rem = Number(pm.response.headers.get(\"X-Rate-Limit-Remaining\"));",
+          "if (lim && rem / lim < 0.2) console.warn(\"Rate limit low:\", rem, \"of\", lim, \"left; resets at\",",
+          "  new Date(Number(pm.response.headers.get(\"X-Rate-Limit-Reset\")) * 1000).toISOString());",
+          "if (pm.response.code === 429) console.error(\"429 E0000047: stop and wait until X-Rate-Limit-Reset; do not retry in a loop\");"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "meId",
+      "value": ""
+    },
+    {
+      "key": "meLogin",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "newLogin",
+      "value": ""
+    },
+    {
+      "key": "groupId",
+      "value": ""
+    },
+    {
+      "key": "groupName",
+      "value": ""
+    },
+    {
+      "key": "memberId",
+      "value": ""
+    },
+    {
+      "key": "memberLogin",
+      "value": ""
+    },
+    {
+      "key": "ruleId",
+      "value": ""
+    },
+    {
+      "key": "ruleName",
+      "value": ""
+    },
+    {
+      "key": "appId",
+      "value": ""
+    },
+    {
+      "key": "authServerId",
+      "value": ""
+    },
+    {
+      "key": "policyId",
+      "value": ""
+    },
+    {
+      "key": "nextUrl",
+      "value": ""
+    },
+    {
+      "key": "afterCursor",
+      "value": ""
+    },
+    {
+      "key": "logNextUrl",
+      "value": ""
+    },
+    {
+      "key": "clientAssertion",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "jsrsasignLib",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0 Setup and auth",
+      "description": "Pick ONE auth mode in the environment: authMode=ssws (apiKey) or authMode=oauth (run 0.3 first). The collection pre-request script adds the header.",
+      "item": [
+        {
+          "name": "0.1 Who am I (users/me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/me",
+            "description": "Works with SSWS (returns the admin who created the token). With an OAuth for Okta service-app token there is no user, so /users/me returns an error: use 0.4 instead."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.collectionVariables.set(\"meId\", me.id);",
+                  "pm.collectionVariables.set(\"meLogin\", me.profile.login);",
+                  "console.log(\"me:\", me.id, me.profile.login, me.status);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.2 Org authorization server metadata (no auth)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/.well-known/oauth-authorization-server",
+            "description": "The ORG authorization server (no /oauth2/{id} in the path) issues tokens for the okta.* Management API scopes. Custom authorization servers cannot."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"token_endpoint is the org server\", () => pm.expect(m.token_endpoint).to.eql(pm.variables.get(\"url\") + \"/oauth2/v1/token\"));",
+                  "pm.test(\"private_key_jwt supported\", () => pm.expect(m.token_endpoint_auth_methods_supported).to.include(\"private_key_jwt\"));",
+                  "console.log(\"okta.* scopes:\", m.scopes_supported.filter(s => s.startsWith(\"okta.\")).length, \"e.g.\", m.scopes_supported.filter(s => s.startsWith(\"okta.users\")).join(\" \"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "OAuth for Okta (service app, client credentials + private_key_jwt)",
+          "description": "Requires an API Services app with Public key/Private key client authentication, granted okta.* scopes and an admin role (assigned by the trainer). 0.3 signs the client assertion in the pre-request script with jsrsasign. Manual fallback: run lab-code/day04-oauth-service-app/get-token.mjs and paste the token into accessToken.",
+          "item": [
+            {
+              "name": "0.3 Get OAuth for Okta token",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
+                "url": "{{url}}/oauth2/v1/token",
+                "description": "",
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "client_credentials",
+                      "type": "text"
+                    },
+                    {
+                      "key": "scope",
+                      "value": "{{scopes}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "client_assertion_type",
+                      "value": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                      "type": "text"
+                    },
+                    {
+                      "key": "client_assertion",
+                      "value": "{{clientAssertion}}",
+                      "type": "text"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Builds the private_key_jwt client assertion for the OAuth for Okta token request.",
+                      "// Needs environment vars: clientId, keyId, privateKey (PEM, PKCS#8 \"BEGIN PRIVATE KEY\" or PKCS#1).",
+                      "// jsrsasign is downloaded once from cdnjs and cached in a collection variable.",
+                      "const clientId = pm.variables.get(\"clientId\");",
+                      "const kid = pm.variables.get(\"keyId\");",
+                      "let pem = pm.variables.get(\"privateKey\") || \"\";",
+                      "if (!clientId || !pem || pem.includes(\"PASTE\")) {",
+                      "  throw new Error(\"Set clientId, keyId and privateKey in the environment first (README: Create the service app)\");",
+                      "}",
+                      "pem = pem.replace(/\\\\n/g, \"\\n\");                     // allow a one-line PEM with literal \\n",
+                      "const tokenUrl = pm.variables.get(\"url\") + \"/oauth2/v1/token\";",
+                      "",
+                      "function sign() {",
+                      "  try {",
+                      "  // Load the cached library and take KJUR / KEYUTIL out of it (works in strict-mode sandboxes too)",
+                      "  const { KJUR, KEYUTIL } = new Function(\"var navigator = { userAgent: '' }, window = {};\\n\" + pm.collectionVariables.get(\"jsrsasignLib\") + \"\\nreturn { KJUR, KEYUTIL };\")();",
+                      "  const now = Math.floor(Date.now() / 1000);",
+                      "  const header = { alg: \"RS256\", typ: \"JWT\" };",
+                      "  if (kid) header.kid = kid;",
+                      "  const claims = { iss: clientId, sub: clientId, aud: tokenUrl, iat: now, exp: now + 300,",
+                      "                   jti: pm.variables.replaceIn(\"{{$guid}}\") };",
+                      "  const jwt = KJUR.jws.JWS.sign(\"RS256\", JSON.stringify(header), JSON.stringify(claims), KEYUTIL.getKey(pem));",
+                      "  pm.collectionVariables.set(\"clientAssertion\", jwt);",
+                      "  console.log(\"client assertion signed: iss=sub=\" + clientId + \" aud=\" + tokenUrl + \" kid=\" + (kid || \"(none)\"));",
+                      "  } catch (e) {",
+                      "    console.error(\"Could not sign the client assertion (check the PEM in privateKey):\", e && e.message);",
+                      "    pm.collectionVariables.unset(\"clientAssertion\");",
+                      "  }",
+                      "}",
+                      "",
+                      "if (pm.collectionVariables.get(\"jsrsasignLib\")) {",
+                      "  sign();",
+                      "} else {",
+                      "  pm.sendRequest(\"https://cdnjs.cloudflare.com/ajax/libs/jsrsasign/11.1.0/jsrsasign-all-min.js\", (err, res) => {",
+                      "    if (err || res.code !== 200) throw new Error(\"Could not download jsrsasign: \" + (err || res.code));",
+                      "    pm.collectionVariables.set(\"jsrsasignLib\", res.text());",
+                      "    sign();",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const b = pm.response.json();",
+                      "if (pm.response.code !== 200) console.error(\"token error:\", pm.response.code, pm.response.text());",
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"Bearer access token\", () => pm.expect(b.token_type).to.eql(\"Bearer\"));",
+                      "pm.collectionVariables.set(\"accessToken\", b.access_token);",
+                      "console.log(\"granted scopes:\", b.scope, \"| expires_in:\", b.expires_in, \"s. Now set authMode=oauth in the environment.\");"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "0.4 Call with the Bearer token",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{accessToken}}"
+                  }
+                ],
+                "url": "{{url}}/api/v1/users?limit=3",
+                "description": "Explicit Bearer header. 200 with [] means the token is fine but the service app has no admin role yet. 403 E0000006 means the scope or role does not allow it."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1 Users",
+      "description": "Read calls, then a STAGED user that is created, updated, deactivated and deleted in the same run. NEVER activate users in this org (active-user cap).",
+      "item": [
+        {
+          "name": "1.1 List users (limit=5)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?limit=5",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));",
+                  "pm.collectionVariables.set(\"firstUserId\", pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 search: my prefix (login sw)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?search=profile.login sw \"{{px}}-\"&limit=20",
+            "description": "search= uses the search index: any profile attribute, eq/sw/co/gt/lt/pr, and/or, sortBy. Eventually consistent: a brand-new user can take a few seconds to appear."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 search: ACTIVE, newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?search=status eq \"ACTIVE\"&sortBy=created&sortOrder=desc&limit=5",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"all ACTIVE\", () => pm.response.json().forEach(u => pm.expect(u.status).to.eql(\"ACTIVE\")));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 search: profile attribute + and",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?search=profile.lastName eq \"Learner\" and status eq \"STAGED\"&limit=5",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.5 filter: status eq ACTIVE",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?filter=status eq \"ACTIVE\"&limit=5",
+            "description": "filter= supports only status, lastUpdated, id, profile.login, profile.email, profile.firstName, profile.lastName, with eq (gt/ge/lt/le for lastUpdated). Anything else: 400 E0000031."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.6 filter: lastUpdated in the last 7 days",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?filter=lastUpdated gt \"{{since7d}}\"&limit=5",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"since7d\", new Date(Date.now() - 7 * 864e5).toISOString().replace(/\\.\\d+Z$/, \".000Z\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.7 q: name/email/login prefix",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?q={{px}}&limit=5",
+            "description": "q= is a quick prefix match on firstName, lastName, email and login. Good for a type-ahead; not for exports (no reliable paging)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.8 Create STAGED user (activate=false)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?activate=false",
+            "description": "activate=false: status STAGED, no email, does not consume an active-user licence. No password is set, so the user could not sign in anyway.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profile\": {\n    \"firstName\": \"Api\",\n    \"lastName\": \"Learner\",\n    \"email\": \"{{newLogin}}\",\n    \"login\": \"{{newLogin}}\",\n    \"costCenter\": \"ENG\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const login = pm.variables.get(\"px\") + \"-api.learner.\" + Date.now().toString(36) + \"@example.com\";",
+                  "pm.collectionVariables.set(\"newLogin\", login);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const u = pm.response.json();",
+                  "pm.test(\"status STAGED (never ACTIVE in this org)\", () => pm.expect(u.status).to.eql(\"STAGED\"));",
+                  "pm.collectionVariables.set(\"userId\", u.id);",
+                  "console.log(\"created\", u.id, u.profile.login, \"| _links:\", Object.keys(u._links).join(\", \"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.9 Get user by id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{userId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"same user\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"userId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.10 Get user by login",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{newLogin}}",
+            "description": "The {id} path segment also accepts the login (or a login shortname). URL-encode it if it has special characters."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"resolved by login\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"userId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.11 Partial update (POST only changed attributes)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{userId}}",
+            "description": "POST = partial update. PUT /api/v1/users/{id} replaces the WHOLE profile: anything you leave out is cleared.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profile\": {\n    \"title\": \"API lab user\",\n    \"department\": \"Training\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().profile;",
+                  "pm.test(\"title updated\", () => pm.expect(p.title).to.eql(\"API lab user\"));",
+                  "pm.test(\"firstName untouched\", () => pm.expect(p.firstName).to.eql(\"Api\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.12 User's groups",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{userId}}/groups",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(g => console.log(g.id, g.profile.name));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.13 Lifecycle: deactivate (STAGED -> DEPROVISIONED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{userId}}/lifecycle/deactivate",
+            "description": "Clean-up step 1 of 2. (Activation, suspend and unsuspend are deliberately left out: the org is at its active-user cap.)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.14 Delete user (permanent)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{userId}}",
+            "description": "Clean-up step 2 of 2. DELETE on a non-deprovisioned user only deactivates it, so you would need to call it twice."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.15 Verify deleted (expect 404 E0000007)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{userId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000007\", () => pm.expect(e.errorCode).to.eql(\"E0000007\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 Groups",
+      "description": "Creates {{px}}-api-group-<ts>, a STAGED helper user and an INACTIVE group rule, then deletes all three. Never activate the rule in the shared org.",
+      "item": [
+        {
+          "name": "2.1 Create group",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profile\": {\n    \"name\": \"{{groupName}}\",\n    \"description\": \"Day 4 API lab (temporary)\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"groupName\", pm.variables.get(\"px\") + \"-api-group-\" + Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const g = pm.response.json();",
+                  "pm.test(\"OKTA_GROUP\", () => pm.expect(g.type).to.eql(\"OKTA_GROUP\"));",
+                  "pm.collectionVariables.set(\"groupId\", g.id);",
+                  "console.log(\"group\", g.id, g.profile.name);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 Find group by q (name prefix)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups?q={{groupName}}&limit=5",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"found\", () => pm.expect(pm.response.json().map(g => g.id)).to.include(pm.collectionVariables.get(\"groupId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 search groups (type + name)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups?search=type eq \"OKTA_GROUP\" and profile.name sw \"{{px}}-\"&limit=20",
+            "description": "search on groups is eventually consistent: a group created a second ago may not be listed yet."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(g => console.log(g.id, g.profile.name));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 Create STAGED helper user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?activate=false",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profile\": {\n    \"firstName\": \"Group\",\n    \"lastName\": \"Member\",\n    \"email\": \"{{memberLogin}}\",\n    \"login\": \"{{memberLogin}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"memberLogin\", pm.variables.get(\"px\") + \"-group.member.\" + Date.now().toString(36) + \"@example.com\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"STAGED\", () => pm.expect(pm.response.json().status).to.eql(\"STAGED\"));",
+                  "pm.collectionVariables.set(\"memberId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 Add member (PUT, idempotent)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/{{groupId}}/users/{{memberId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.6 List members (eventually consistent: retries)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/{{groupId}}/users",
+            "description": "Group membership reads are eventually consistent: straight after the PUT the list can still be empty. The test waits and retries up to 4 times (Runner/newman) instead of failing."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 1500);   // give the membership a moment to propagate"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const ids = pm.response.json().map(u => u.id);",
+                  "const tries = Number(pm.collectionVariables.get(\"memberTries\") || 0) + 1;",
+                  "const loop = (n) => (pm.execution && pm.execution.setNextRequest) ? pm.execution.setNextRequest(n) : postman.setNextRequest(n);",
+                  "if (!ids.includes(pm.collectionVariables.get(\"memberId\")) && tries < 4) {",
+                  "  pm.collectionVariables.set(\"memberTries\", tries);",
+                  "  console.warn(\"member not listed yet (attempt \" + tries + \"): eventual consistency, retrying\");",
+                  "  loop(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(\"memberTries\");",
+                  "  pm.test(\"helper user is a member\", () => pm.expect(ids).to.include(pm.collectionVariables.get(\"memberId\")));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.7 Remove member",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/{{groupId}}/users/{{memberId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.8 List group rules (read)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/rules?limit=50",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(r => console.log(r.id, r.status, r.name, \"|\", r.conditions.expression.value));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.9 Create group rule (stays INACTIVE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/rules",
+            "description": "Rules are created INACTIVE. Activating one (POST .../lifecycle/activate) starts assigning matching users: don't do that in the shared org.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"group_rule\",\n  \"name\": \"{{ruleName}}\",\n  \"conditions\": {\n    \"expression\": { \"type\": \"urn:okta:expression:1.0\", \"value\": \"String.startsWith(user.login, \\\"{{px}}-api.learner\\\")\" }\n  },\n  \"actions\": { \"assignUserToGroups\": { \"groupIds\": [\"{{groupId}}\"] } }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"ruleName\", (pm.variables.get(\"px\") + \"-api-rule-\" + Date.now().toString(36)).slice(0, 50));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"INACTIVE\", () => pm.expect(r.status).to.eql(\"INACTIVE\"));",
+                  "pm.collectionVariables.set(\"ruleId\", r.id);",
+                  "console.log(\"rule\", r.id, r.conditions.expression.value);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.10 Get group rule",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/rules/{{ruleId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.11 Delete group rule",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/rules/{{ruleId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.12 Deactivate helper user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{memberId}}/lifecycle/deactivate",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.13 Delete helper user",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/{{memberId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.14 Delete group",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups/{{groupId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 Apps (read-only)",
+      "description": "Read-only. Picks the first ACTIVE OIDC app (skipping the trainer's app) as appId; set appId yourself to use your {px}- app.",
+      "item": [
+        {
+          "name": "3.1 List apps (ACTIVE)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps?filter=status eq \"ACTIVE\"&limit=20",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "const list = pm.response.json();",
+                  "list.forEach(a => console.log(a.id, a.signOnMode, a.label));",
+                  "{ // an appId set in the environment wins over this collection variable",
+                  "  // custom OIDC apps have name \"oidc_client\"; Okta's own apps (Admin Console, Dashboard...) have no app-user schema",
+                  "  const mine = a => a.name === \"oidc_client\" && a.id !== \"0oa1aa1tfuezsOtEa698\";",
+                  "  const pick = list.find(a => mine(a) && a.label.startsWith(pm.variables.get(\"px\") + \"-\")) || list.find(mine);",
+                  "  if (pick) pm.collectionVariables.set(\"appId\", pick.id);",
+                  "}",
+                  "console.log(\"appId =\", pm.variables.get(\"appId\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 Find apps by label (q)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps?q={{px}}&limit=20",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(a => console.log(a.id, a.label));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Get app",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps/{{appId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const a = pm.response.json();",
+                  "console.log(a.label, a.signOnMode, \"client_id:\", a.credentials && a.credentials.oauthClient && a.credentials.oauthClient.client_id,",
+                  "  \"grant_types:\", a.settings && a.settings.oauthClient && JSON.stringify(a.settings.oauthClient.grant_types));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 App group assignments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps/{{appId}}/groups",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(g => console.log(\"group\", g.id, \"priority\", g.priority));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 App users (scope USER or GROUP)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps/{{appId}}/users?limit=20",
+            "description": "scope GROUP = assigned through a group (removed automatically when the user leaves the group); USER = direct assignment."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(u => console.log(u.id, u.scope, u.status, u.credentials && u.credentials.userName));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.6 Apps assigned to a user",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps?filter=user.id eq \"{{meId}}\"&limit=20",
+            "description": "Needs meId from 0.1 (SSWS mode)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(a => console.log(a.id, a.label));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.7 App user schema",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/meta/schemas/apps/{{appId}}/default",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "console.log(\"custom app-user attributes:\", Object.keys((pm.response.json().definitions.custom || {}).properties || {}).join(\", \") || \"(none)\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 Authorization servers (read-only)",
+      "description": "Read-only. Picks your {px}- server, else the first custom server that isn't the trainer's (Test Auth), the Orders API server or default. Set authServerId in the environment to choose.",
+      "item": [
+        {
+          "name": "4.1 List authorization servers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "const list = pm.response.json();",
+                  "list.forEach(s => console.log(s.id, s.status, s.name, \"aud:\", s.audiences.join(\",\")));",
+                  "const skip = [\"aus1aa4pu14crKta4698\", \"aus1aar5e2ue7vQNB698\"];   // trainer servers: leave alone",
+                  "const custom = s => !skip.includes(s.id) && s.name !== \"default\";",
+                  "{ // an authServerId set in the environment wins over this collection variable",
+                  "  const pick = list.find(s => s.name.startsWith(pm.variables.get(\"px\") + \"-\")) || list.find(custom) || list.find(s => !skip.includes(s.id));",
+                  "  if (pick) pm.collectionVariables.set(\"authServerId\", pick.id);",
+                  "}",
+                  "console.log(\"authServerId =\", pm.variables.get(\"authServerId\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 Get authorization server",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers/{{authServerId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "console.log(\"issuer\", s.issuer, \"| issuerMode\", s.issuerMode, \"| audiences\", s.audiences);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.3 Scopes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers/{{authServerId}}/scopes",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(s => console.log(s.name, \"system:\", s.system, \"default:\", s.default, \"consent:\", s.consent));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.4 Claims",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers/{{authServerId}}/claims",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(c => console.log(c.name, c.claimType, c.valueType, \"=\", c.value, \"| always:\", c.alwaysIncludeInToken));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.5 Access policies",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers/{{authServerId}}/policies",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "const p = pm.response.json();",
+                  "p.forEach(x => console.log(x.id, x.priority, x.name, \"clients:\", JSON.stringify(x.conditions && x.conditions.clients)));",
+                  "if (p.length) pm.collectionVariables.set(\"policyId\", p[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.6 Policy rules",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers/{{authServerId}}/policies/{{policyId}}/rules",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(r => console.log(r.name, \"grants:\", r.conditions.grantTypes.include.join(\",\"), \"scopes:\", r.conditions.scopes.include.join(\",\"),",
+                  "  \"| AT lifetime (min):\", r.actions.token.accessTokenLifetimeMinutes));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.7 Signing keys (credentials)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/authorizationServers/{{authServerId}}/credentials/keys",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(k => console.log(k.kid, k.status, k.use));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.8 Discovery metadata (no auth)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/oauth2/{{authServerId}}/.well-known/oauth-authorization-server",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"issuer is an /oauth2/ URL\", () => pm.expect(m.issuer).to.include(\"/oauth2/\"));   // \"default\" server: .../oauth2/default",
+                  "console.log(\"issuer\", m.issuer);",
+                  "console.log(\"jwks_uri\", m.jwks_uri);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5 System Log",
+      "description": "Bounded queries (since+until) vs polling (since only, ASCENDING, keep following rel=next). Log events can take a few seconds to appear.",
+      "item": [
+        {
+          "name": "5.1 Bounded: last hour, newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/logs?since={{logSince}}&until={{logUntil}}&sortOrder=DESCENDING&limit=10",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"logSince\", new Date(Date.now() - 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"logUntil\", new Date().toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(e => console.log(e.published, e.eventType, e.outcome.result, e.actor.alternateId));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.2 filter: eventType eq user.lifecycle.create (24h)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/logs?since={{log24h}}&filter=eventType eq \"user.lifecycle.create\"&limit=10",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"log24h\", new Date(Date.now() - 864e5).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(e => console.log(e.published, (e.target || []).map(t => t.alternateId).join(\",\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.3 filter: combined (sw + outcome)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/logs?since={{log24h}}&filter=eventType sw \"group.user_membership\" and outcome.result eq \"SUCCESS\"&limit=10",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(e => console.log(e.published, e.eventType, e.displayMessage));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4 q: keyword search (your prefix)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/logs?since={{log24h}}&q={{px}}&limit=10",
+            "description": "q matches whole words across many fields (space = AND). Use filter for exact field matches."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"body is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.response.json().forEach(e => console.log(e.published, e.eventType, e.displayMessage));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.5 Polling: start (since only, ASCENDING)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/logs?since={{log15m}}&sortOrder=ASCENDING&limit=5",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"log15m\", new Date(Date.now() - 15 * 60e3).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Okta returns one Link header per relation: <url>; rel=\"self\" and <url>; rel=\"next\"",
+                  "function links() {",
+                  "  const out = {};",
+                  "  pm.response.headers.all().filter(h => h.key.toLowerCase() === \"link\").forEach(h =>",
+                  "    h.value.split(/,(?=\\s*<)/).forEach(part => {",
+                  "      const m = part.match(/<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"/);",
+                  "      if (m) out[m[2]] = m[1];",
+                  "    }));",
+                  "  return out;",
+                  "}",
+                  "const l = links();",
+                  "pm.test(\"polling query always returns rel=next\", () => pm.expect(l.next).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"logNextUrl\", l.next);",
+                  "console.log(pm.response.json().length, \"events; next:\", l.next);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.6 Polling: follow next link",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{logNextUrl}}",
+            "description": "Call this again and again (e.g. every 10-60 s). An empty page is normal: the next link stays valid and returns new events later."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Okta returns one Link header per relation: <url>; rel=\"self\" and <url>; rel=\"next\"",
+                  "function links() {",
+                  "  const out = {};",
+                  "  pm.response.headers.all().filter(h => h.key.toLowerCase() === \"link\").forEach(h =>",
+                  "    h.value.split(/,(?=\\s*<)/).forEach(part => {",
+                  "      const m = part.match(/<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"/);",
+                  "      if (m) out[m[2]] = m[1];",
+                  "    }));",
+                  "  return out;",
+                  "}",
+                  "const l = links();",
+                  "if (l.next) pm.collectionVariables.set(\"logNextUrl\", l.next);",
+                  "console.log(pm.response.json().length, \"new events\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 Pagination and rate limits",
+      "description": "Okta uses cursor paging: follow the Link rel=\"next\" header (an opaque after= cursor), never compute offsets.",
+      "item": [
+        {
+          "name": "6.1 Page 1 (limit=2) + headers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?limit=2",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Okta returns one Link header per relation: <url>; rel=\"self\" and <url>; rel=\"next\"",
+                  "function links() {",
+                  "  const out = {};",
+                  "  pm.response.headers.all().filter(h => h.key.toLowerCase() === \"link\").forEach(h =>",
+                  "    h.value.split(/,(?=\\s*<)/).forEach(part => {",
+                  "      const m = part.match(/<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"/);",
+                  "      if (m) out[m[2]] = m[1];",
+                  "    }));",
+                  "  return out;",
+                  "}",
+                  "",
+                  "const rl = k => pm.response.headers.get(k);",
+                  "console.log(\"X-Rate-Limit-Limit\", rl(\"X-Rate-Limit-Limit\"), \"Remaining\", rl(\"X-Rate-Limit-Remaining\"),",
+                  "  \"Reset\", rl(\"X-Rate-Limit-Reset\"), \"=\", new Date(Number(rl(\"X-Rate-Limit-Reset\")) * 1000).toISOString());",
+                  "const l = links();",
+                  "pm.test(\"Link rel=self\", () => pm.expect(l.self).to.be.a(\"string\"));",
+                  "pm.test(\"X-Rate-Limit headers\", () => [\"X-Rate-Limit-Limit\", \"X-Rate-Limit-Remaining\", \"X-Rate-Limit-Reset\"].forEach(h => pm.expect(pm.response.headers.has(h)).to.be.true));",
+                  "pm.collectionVariables.set(\"nextUrl\", l.next || \"\");",
+                  "const after = l.next ? decodeURIComponent((l.next.match(/[?&]after=([^&]+)/) || [])[1] || \"\") : \"\";",
+                  "pm.collectionVariables.set(\"afterCursor\", after);",
+                  "console.log(\"next:\", l.next, \"| after cursor:\", after);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.2 Page 2 via the next link",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{nextUrl}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Okta returns one Link header per relation: <url>; rel=\"self\" and <url>; rel=\"next\"",
+                  "function links() {",
+                  "  const out = {};",
+                  "  pm.response.headers.all().filter(h => h.key.toLowerCase() === \"link\").forEach(h =>",
+                  "    h.value.split(/,(?=\\s*<)/).forEach(part => {",
+                  "      const m = part.match(/<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"/);",
+                  "      if (m) out[m[2]] = m[1];",
+                  "    }));",
+                  "  return out;",
+                  "}",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));",
+                  "console.log(\"next:\", links().next || \"(last page)\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.3 Page 2 via the after cursor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?limit=2&after={{afterCursor}}",
+            "description": "Same result as 6.2. The cursor is opaque: don't build it yourself."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "(pm.response.json() || []).forEach(u => console.log(u.status, u.profile && u.profile.login));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.4 Follow all pages (groups, limit=2, max 6 pages)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{groupsPageUrl}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"groupsPageUrl\")) {",
+                  "  pm.collectionVariables.set(\"groupsPageUrl\", pm.variables.get(\"url\") + \"/api/v1/groups?limit=2\");",
+                  "  pm.collectionVariables.set(\"groupsPageNo\", 0);",
+                  "  pm.collectionVariables.set(\"groupsSeen\", 0);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Okta returns one Link header per relation: <url>; rel=\"self\" and <url>; rel=\"next\"",
+                  "function links() {",
+                  "  const out = {};",
+                  "  pm.response.headers.all().filter(h => h.key.toLowerCase() === \"link\").forEach(h =>",
+                  "    h.value.split(/,(?=\\s*<)/).forEach(part => {",
+                  "      const m = part.match(/<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"/);",
+                  "      if (m) out[m[2]] = m[1];",
+                  "    }));",
+                  "  return out;",
+                  "}",
+                  "const page = Number(pm.collectionVariables.get(\"groupsPageNo\")) + 1;",
+                  "const seen = Number(pm.collectionVariables.get(\"groupsSeen\")) + pm.response.json().length;",
+                  "pm.collectionVariables.set(\"groupsPageNo\", page);",
+                  "pm.collectionVariables.set(\"groupsSeen\", seen);",
+                  "console.log(\"page\", page, \"->\", pm.response.json().map(g => g.profile.name).join(\", \"), \"| remaining\", pm.response.headers.get(\"X-Rate-Limit-Remaining\"));",
+                  "const next = links().next;",
+                  "const loop = (n) => (pm.execution && pm.execution.setNextRequest) ? pm.execution.setNextRequest(n) : postman.setNextRequest(n);",
+                  "if (next && page < 6) {",
+                  "  pm.collectionVariables.set(\"groupsPageUrl\", next);",
+                  "  loop(pm.info.requestName);            // run this same request again (Collection Runner / newman only)",
+                  "} else {",
+                  "  console.log(\"done:\", seen, \"groups in\", page, \"calls\", next ? \"(stopped at the page cap)\" : \"(no rel=next: last page)\");",
+                  "  pm.collectionVariables.unset(\"groupsPageUrl\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.5 Rate-limit bucket of another endpoint",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/apps?limit=1",
+            "description": "Each endpoint family has its own bucket (users, groups, apps, logs, /oauth2...). X-Rate-Limit-Reset is UTC epoch seconds."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const rl = k => pm.response.headers.get(k);",
+                  "console.log(\"X-Rate-Limit-Limit\", rl(\"X-Rate-Limit-Limit\"), \"Remaining\", rl(\"X-Rate-Limit-Remaining\"),",
+                  "  \"Reset\", rl(\"X-Rate-Limit-Reset\"), \"=\", new Date(Number(rl(\"X-Rate-Limit-Reset\")) * 1000).toISOString());"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7 Error handling",
+      "description": "Every Okta error body has errorCode (E0000xxx), errorSummary, errorLink, errorId and errorCauses[]. Tests assert the status AND the errorCode. 403 E0000006 and 429 E0000047 are described in the README (hard to trigger safely here).",
+      "item": [
+        {
+          "name": "7.1 404 E0000007 not found",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/00u000000000000000",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000007\", () => pm.expect(e.errorCode).to.eql(\"E0000007\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.2 401 E0000011 invalid token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "SSWS this-is-not-a-valid-token"
+              }
+            ],
+            "url": "{{url}}/api/v1/users/me",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000011\", () => pm.expect(e.errorCode).to.eql(\"E0000011\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.3 405 E0000022 method not allowed",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 405\", () => pm.response.to.have.status(405));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000022\", () => pm.expect(e.errorCode).to.eql(\"E0000022\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.4 400 E0000001 validation (bad email)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?activate=false",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profile\": {\n    \"firstName\": \"Bad\",\n    \"lastName\": \"Email\",\n    \"email\": \"not-an-email\",\n    \"login\": \"{{px}}-bad-login\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000001\", () => pm.expect(e.errorCode).to.eql(\"E0000001\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));",
+                  "pm.test(\"errorCauses lists the fields\", () => pm.expect(e.errorCauses.length).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.5 400 E0000001 duplicate login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?activate=false",
+            "description": "Uses meLogin from 0.1: the login already exists, so nothing is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profile\": {\n    \"firstName\": \"Dup\",\n    \"lastName\": \"Login\",\n    \"email\": \"{{meLogin}}\",\n    \"login\": \"{{meLogin}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000001\", () => pm.expect(e.errorCode).to.eql(\"E0000001\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));",
+                  "pm.test(\"already exists\", () => pm.expect(JSON.stringify(e.errorCauses)).to.include(\"already exists\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.6 400 E0000031 invalid search",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?filter=profile.department co \"Sal\"",
+            "description": "filter= does not support co or profile.department. Use search= instead."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000031\", () => pm.expect(e.errorCode).to.eql(\"E0000031\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.7 400 E0000037 type mismatch",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/users?limit=abc",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000037\", () => pm.expect(e.errorCode).to.eql(\"E0000037\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.8 400 E0000003 malformed JSON",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{url}}/api/v1/groups",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"profile\": {\"name\": ",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"errorCode E0000003\", () => pm.expect(e.errorCode).to.eql(\"E0000003\"));",
+                  "pm.test(\"errorId present (quote it to Okta support)\", () => pm.expect(e.errorId).to.be.a(\"string\"));",
+                  "console.log(e.errorCode, \"|\", e.errorSummary, \"|\", JSON.stringify(e.errorCauses || []));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

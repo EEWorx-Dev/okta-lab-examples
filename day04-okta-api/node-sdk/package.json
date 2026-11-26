@@ -1,0 +1,16 @@
+{
+  "name": "okta-lab-day04-node-sdk",
+  "private": true,
+  "type": "module",
+  "description": "Day 4: Okta Management API with @okta/okta-sdk-nodejs v7",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "list": "node list-users.mjs",
+    "search": "node search.mjs",
+    "staged": "node create-staged-then-delete.mjs",
+    "groups": "node groups.mjs",
+    "log": "node system-log-tail.mjs",
+    "oauth": "node oauth-for-okta.mjs"
+  },
+  "dependencies": { "@okta/okta-sdk-nodejs": "^7.3.0" }
+}
