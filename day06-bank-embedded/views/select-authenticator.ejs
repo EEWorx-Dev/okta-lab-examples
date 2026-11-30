@@ -1,0 +1,24 @@
+<% var title = "Choose a method"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <p class="eyebrow"><%= mode === "enroll" ? "Set up protection" : "Verify it is you" %></p>
+    <h1><%= mode === "enroll" ? "Choose something to add" : "Choose how to verify" %></h1>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <form method="post" action="<%= basePath %>/auth/select" class="stack">
+      <% (options || []).forEach(function (opt, i) { %>
+        <label class="choice">
+          <input type="radio" name="authenticator" value="<%= opt.id || opt.value || opt.key %>" <%= i === 0 ? "checked" : "" %>>
+          <span><%= opt.label %></span>
+        </label>
+      <% }) %>
+      <button class="btn btn-primary" type="submit">Continue</button>
+    </form>
+    <% if (typeof canSkip !== "undefined" && canSkip) { %>
+      <form method="post" action="<%= basePath %>/auth/skip" class="stack">
+        <button class="btn btn-ghost" type="submit">Skip for now</button>
+      </form>
+    <% } %>
+  </div>
+</section>
+<%- include("_foot") %>

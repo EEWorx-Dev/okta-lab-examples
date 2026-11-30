@@ -1,0 +1,17 @@
+<% var title = "Welcome"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="hero">
+  <p class="eyebrow">Personal banking</p>
+  <h1>Your bank, not someone else’s sign-in page.</h1>
+  <p class="lede">Activate a pre-issued customer ID, set your password, and add a passkey plus an authenticator app — all inside FirstBank Internet Banking.</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="<%= basePath %>/register">Activate my ID</a>
+    <a class="btn btn-ghost" href="<%= basePath %>/login">I already activated</a>
+  </div>
+</section>
+<section class="steps-strip">
+  <article><span>1</span><h2>Identify</h2><p>Enter your customer ID and date of birth, as printed on your welcome letter.</p></article>
+  <article><span>2</span><h2>Protect</h2><p>Create a password, then add a passkey and an authenticator app code.</p></article>
+  <article><span>3</span><h2>Bank</h2><p>Open your accounts. This lab uses the Orders authorization server behind the scenes.</p></article>
+</section>
+<%- include("_foot") %>

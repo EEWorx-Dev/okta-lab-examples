@@ -1,0 +1,31 @@
+# FirstBank Internet Banking at https://fb.eeworx.dev.
+# Traefik's Docker provider picks up a new HostSNI passthrough router on the
+# Caddy container when Caddy is recreated. Do not restart or edit edge-traefik-1.
+#   Add this file to COMPOSE_FILE in .env, then:
+#   docker compose up -d --build firstbank caddy
+services:
+  firstbank:
+    build: ../../day06-bank-embedded
+    restart: unless-stopped
+    env_file: firstbank.env
+    environment:
+      APP_PORT: "8080"
+      APP_BIND: "0.0.0.0"
+      NODE_ENV: production
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"require('http').get('http://127.0.0.1:8080/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  caddy:
+    volumes:
+      - ./firstbank.caddy:/etc/caddy/firstbank.caddy:ro
+    labels:
+      traefik.tcp.routers.okta-lab-firstbank.entrypoints: websecure
+      traefik.tcp.routers.okta-lab-firstbank.rule: "HostSNI(`fb.eeworx.dev`)"
+      traefik.tcp.routers.okta-lab-firstbank.tls.passthrough: "true"
+      traefik.tcp.routers.okta-lab-firstbank.service: okta-lab
