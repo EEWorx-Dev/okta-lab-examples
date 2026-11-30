@@ -1,0 +1,75 @@
+{
+  "CUST100001": {
+    "custId": "CUST100001",
+    "oktaLogin": "CUST100001@okta-lab.eeworx.dev",
+    "oktaId": "00u1aehwbkdekfzyX698",
+    "dob": "1988-03-14",
+    "email": "firstbank.cust100001@okta-lab.eeworx.dev",
+    "firstName": "Asha",
+    "lastName": "Raman",
+    "accounts": [
+      {
+        "id": "SA-100001-01",
+        "type": "Savings",
+        "name": "Everyday Savings",
+        "currency": "INR",
+        "balance": 184250.75,
+        "available": 184250.75
+      },
+      {
+        "id": "CA-100001-01",
+        "type": "Current",
+        "name": "Salary Current",
+        "currency": "INR",
+        "balance": 61240.1,
+        "available": 58240.1
+      }
+    ]
+  },
+  "CUST100002": {
+    "custId": "CUST100002",
+    "oktaLogin": "CUST100002@okta-lab.eeworx.dev",
+    "oktaId": "00u1aeht5kn4NHMnp698",
+    "dob": "1992-07-22",
+    "email": "firstbank.cust100002@okta-lab.eeworx.dev",
+    "firstName": "Rohan",
+    "lastName": "Iyer",
+    "accounts": [
+      {
+        "id": "SA-100002-01",
+        "type": "Savings",
+        "name": "Everyday Savings",
+        "currency": "INR",
+        "balance": 90800.0,
+        "available": 90800.0
+      }
+    ]
+  },
+  "CUST100003": {
+    "custId": "CUST100003",
+    "oktaLogin": "CUST100003@okta-lab.eeworx.dev",
+    "oktaId": "00u1aehxmkeUS9wxz698",
+    "dob": "1985-11-05",
+    "email": "firstbank.cust100003@okta-lab.eeworx.dev",
+    "firstName": "Meera",
+    "lastName": "Shah",
+    "accounts": [
+      {
+        "id": "SA-100003-01",
+        "type": "Savings",
+        "name": "Everyday Savings",
+        "currency": "INR",
+        "balance": 245010.4,
+        "available": 245010.4
+      },
+      {
+        "id": "LN-100003-01",
+        "type": "Loan",
+        "name": "Home Loan",
+        "currency": "INR",
+        "balance": -3520000.0,
+        "available": null
+      }
+    ]
+  }
+}

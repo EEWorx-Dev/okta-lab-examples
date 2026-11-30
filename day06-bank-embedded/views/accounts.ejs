@@ -1,0 +1,32 @@
+<% var title = "Accounts"; var showSignOut = true; %>
+<%- include("_head") %>
+<section class="dashboard">
+  <p class="eyebrow">Accounts</p>
+  <h1>Good day<%= customer && customer.firstName ? ", " + customer.firstName : "" %>.</h1>
+  <p class="hint">Customer ID <%= customer && customer.custId ? customer.custId : "" %></p>
+  <div class="account-grid">
+    <% (accounts || []).forEach(function (a) { %>
+      <article class="account-card">
+        <p class="acct-type"><%= a.type %></p>
+        <h2><%= a.name %></h2>
+        <p class="acct-id"><%= a.id %></p>
+        <p class="acct-bal"><%= a.currency %> <%= Number(a.balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></p>
+        <% if (a.available != null) { %><p class="fine">Available <%= a.currency %> <%= Number(a.available).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></p><% } %>
+      </article>
+    <% }) %>
+    <% if (!accounts || !accounts.length) { %>
+      <p>No demo accounts are linked to this customer ID yet.</p>
+    <% } %>
+  </div>
+  <section class="token-meta">
+    <h2>Token (FirstBank Banking)</h2>
+    <p class="fine">The dashboard accepts only access tokens with audience <code>api://firstbank</code> from the FirstBank Banking authorization server. The raw token is never shown.</p>
+    <ul class="claims">
+      <li>Audience: <code><%= typeof audience !== "undefined" ? (Array.isArray(audience) ? audience.join(", ") : audience) : (claims && claims.aud) %></code></li>
+      <li>Customer ID claim: <code><%= claims && claims.cust_id ? claims.cust_id : "(not yet present — complete activation to issue a token)" %></code></li>
+      <li>Permissions: <code><%= claims && claims.permissions ? (Array.isArray(claims.permissions) ? claims.permissions.join(", ") : claims.permissions) : "(none)" %></code></li>
+      <li>Issuer: <code><%= claims && claims.iss ? claims.iss : "" %></code></li>
+    </ul>
+  </section>
+</section>
+<%- include("_foot") %>

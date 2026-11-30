@@ -17,7 +17,7 @@
 # participant names <px>-<app>.LAB_DOMAIN (px = 1-12 of a-z0-9). Anything else is refused.
 http://127.0.0.1:9123 {
 	bind 127.0.0.1
-	@allowed expression `{query.domain} == "{$LAB_DOMAIN}" || {query.domain}.matches(r"^(([a-z0-9]{1,12}-)?(saml|oidc|api|spa|event-hook|token-hook)|frp)\Q.{$LAB_DOMAIN}\E$")`
+	@allowed expression `{query.domain} == "{$LAB_DOMAIN}" || {query.domain} == "fb.eeworx.dev" || {query.domain}.matches(r"^(([a-z0-9]{1,12}-)?(saml|oidc|api|spa|event-hook|token-hook)|frp)\Q.{$LAB_DOMAIN}\E$")`
 	respond @allowed 200
 	respond 403
 }
@@ -32,3 +32,5 @@ http://127.0.0.1:9123 {
 	}
 	import routes.caddy
 }
+
+import firstbank.caddy
