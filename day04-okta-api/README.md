@@ -66,6 +66,28 @@ the call, gets a token and then `403 E0000006` from the API. If the app has no a
    role with user/group read+manage on your `{px}-` resources, or Read-Only Admin for the read-only folders.
 5. **Application rate limits** tab: set the class share the trainer gives you (default 50%).
 
+### The class service app on trial-9871328 (already created, read-only)
+
+| | |
+|---|---|
+| App | **Day4 Lab API Service (read-only)**, client ID `0oa1aez9ntckGew11698` (API Services, `client_credentials` only, DPoP off) |
+| Client auth | `private_key_jwt`, public key kid `NctqY1GxkwYLyEgKRSj35WiMYb-0WI6S` (RS256) |
+| Granted scopes | `okta.users.read`, `okta.groups.read`, `okta.logs.read` |
+| Admin role | Read-Only Administrator (nothing else) |
+| Private key | trainer box only: `day04-okta-api/secrets/private-key.pem` (chmod 600, gitignored; never committed). Share it out of band only if you want participants to use this app; otherwise each participant creates their own app with the steps above |
+
+The Postman environment already has `clientId`, `keyId` and `scopes` for this app; paste the PEM into `privateKey`
+(Current value only), run 0.3, then set `authMode=oauth`. What to expect with this app (tested 30 Nov 2026):
+
+- Token: `scp` = the three scopes, `cid` = the client ID, `iss` = `aud` = the org URL, 3600 s lifetime.
+- Read calls work: users, groups, System Log (folders 5 and 6, `oauth-for-okta.mjs`, `list-users.mjs`, `system-log-tail.mjs`).
+- `GET /api/v1/apps` -> **403** (no `okta.apps.read` scope; 6.5 fails on purpose in OAuth mode). Folders 3 and 4 need
+  `okta.apps.read` / `okta.authorizationServers.read`, so run them with SSWS.
+- Any write (folders 1 and 2, `create-staged-then-delete.mjs`, `groups.mjs`) -> **403 with an empty body**; the reason is
+  in the `WWW-Authenticate` header (`insufficient_scope`), not in an E0000xxx JSON body. Run those with SSWS.
+- Asking for a scope that wasn't granted (`OKTA_SCOPES=okta.users.manage`) -> `/token` returns
+  `400 consent_required: You are not allowed any of the requested scopes.`
+
 Then use any of:
 ```bash
 # Node (repo script from Lab 4.1)
@@ -291,11 +313,10 @@ Tools: folder **7** · `cheatsheet errors`. Every Okta error body has `errorCode
 
 - Postman/newman 6.2.3: folders 0.1-0.2 and 1-7 pass (all assertions green), including STAGED user create/delete,
   temporary group + membership + INACTIVE rule create/delete. Everything created was deleted in the same run.
-- Postman 0.3 (OAuth for Okta): **not verified end to end** (no service app exists in the org; this pack doesn't create
-  one). Verified that the pre-request script downloads jsrsasign, signs a valid RS256 client assertion (checked against the
-  public key: correct `iss`/`sub`/`aud`/`exp`/`jti`/`kid`) and that Okta parses it (`invalid_client` for a fake client id).
-- Node SDK 7.3.0 on Node 24: all samples run live. `oauth-for-okta.mjs` reaches the token endpoint (fake client ->
-  401); a real service app is still needed for a full run.
+- Postman 0.3 (OAuth for Okta): verified end to end on 30 Nov 2026 with the class service app: token 200, 0.4 and
+  folders 5 and 6 pass in `authMode=oauth` except 6.5 (`/apps` -> 403, scope not granted, expected).
+- Node SDK 7.3.0 on Node 24: all samples run live. `oauth-for-okta.mjs`, `list-users.mjs` and
+  `system-log-tail.mjs` also run in OAuth mode against the class service app (30 Nov 2026).
 - Java SDK 25.0.6 on JDK 21 / Maven 3.9.9: `ListUsers`, `CreateStagedUser`, `Groups`, `SystemLog` run live.
-  OAuth mode reaches the token endpoint (fake client -> `invalid_client`).
+  `ListUsers` also runs in OAuth mode against the class service app (30 Nov 2026).
 - curl cheat sheet: every section run live (`apps` needs `APP_ID` when you have no `{px}-` app; `authz` needs `AS_ID`).

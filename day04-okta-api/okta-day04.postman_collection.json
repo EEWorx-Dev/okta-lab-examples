@@ -292,6 +292,7 @@
                       "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
                       "pm.test(\"Bearer access token\", () => pm.expect(b.token_type).to.eql(\"Bearer\"));",
                       "pm.collectionVariables.set(\"accessToken\", b.access_token);",
+                      "if (pm.environment.has(\"accessToken\")) pm.environment.set(\"accessToken\", b.access_token);   // the environment value would otherwise win",
                       "console.log(\"granted scopes:\", b.scope, \"| expires_in:\", b.expires_in, \"s. Now set authMode=oauth in the environment.\");"
                     ]
                   }
