@@ -5,6 +5,7 @@ Private GitHub repository for the Okta IAM (API/SDK track) lab examples, current
 - `OIDC-custom-claims-examples.md` — custom authorization server, claims, introspection, and refresh-token demos
 - `docs/day3/` — Day 3 run sheet, findings, and dry-run script (`run_dryrun.py` reads `OKTA_API_TOKEN` from the environment)
 - `CHANGELOG-v1.7.1.md` — latest changes; earlier changelogs are in this folder too
+- `day06-bank-embedded/` — FirstBank white-label embedded IDX lab (trial org); live demo at `https://fb.eeworx.dev`. VPS deploy and rollback are in its README.
 
 Keep real secrets out of Git. Use `*.env.example` files as templates, and put live values in ignored env files such as `okta-lab.env` or `https-lab/vps/trainer.env`.
 
@@ -43,6 +44,7 @@ See `https-lab/README.md` (scheme, local mkcert fallback) and `https-lab/TRAINER
 | `day06-event-hook/server.mjs` | 6.2 | `npm install && HOOK_SECRET=... LAB_PREFIX=$PX node server.mjs` → :8082/okta/events, public `https://$PX-event-hook.okta-lab.eeworx.dev/okta/events` via lab-tunnel.sh (fallback: ngrok, cloudflared) |
 | `day06-token-hook/server.mjs` | 6.3 | `npm install && HOOK_SECRET=... node server.mjs` → :8083/okta/token, public `https://$PX-token-hook.okta-lab.eeworx.dev/okta/token` |
 | `day06-bulk-provisioning/` | 6.4 | `LAB_PREFIX=$PX GROUP_ID=... node bulk-provision.mjs new-hires.csv` or `java BulkProvision.java new-hires.csv` |
+| `day06-bank-embedded/` | Day 6 embedded IDX (FirstBank) | White-label lab on the trial org (`trial-9871328.okta.com`), not the shared class org. `cp .env.example .env`, fill in the client IDs/secret, `npm install && npm start` → :8080 and `/m`. Live trainer demo: `https://fb.eeworx.dev`. VPS deploy and rollback: see its README. |
 | `mock-okta/mock-okta.mjs` | 6.4 | `node mock-okta.mjs` → http://localhost:9000 (offline practice: 429s, pagination, duplicates) |
 | `day07-android-signin/` | 7.2, 7.3, 8.1, 8.3 | Android (Kotlin) lab app. `cp local.properties.example local.properties`, fill in issuer and clientId, then open in Android Studio or run `./gradlew assembleDebug` |
 
