@@ -54,9 +54,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 //   Example 1  /introspect/**          token checked ONLY by calling Okta /v1/introspect (revoked = 401 at once)
 //   Example 2  /api/**                 local JWT check (signature, iss, aud, exp: no call to Okta) and, for the
 //                                      sensitive calls (POST, DELETE, /api/orders/verified), introspection as well
+//
+// v1.8 authorization showcase (see AUTHZ-SHOWCASE.md, package com.example.orders.authz):
+//   /api/authz/**  every @PreAuthorize style side by side; groups claim -> ROLE_<GROUP> (e.g. "FC Admins" -> ROLE_FC_ADMINS)
 @SpringBootApplication
 @RestController
-@EnableMethodSecurity            // turns on @PreAuthorize
+@EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)   // @PreAuthorize/@PostAuthorize (+ @Secured, @RolesAllowed for the v1.8 showcase)
 public class OrdersApiApplication {
 
     public static void main(String[] args) {
@@ -87,11 +90,12 @@ public class OrdersApiApplication {
             addScopeAuthorities(authorities, p.getAttribute("scope"));
             addScopeAuthorities(authorities, p.getAttribute("scp"));
             authorities.addAll(permissions(p.getAttribute("permissions")));            // PERM_* from custom claim
+            authorities.addAll(roles(p.getAttribute("groups")));                       // ROLE_* from groups (v1.8)
             return new DefaultOAuth2AuthenticatedPrincipal(p.getName(), p.getAttributes(), authorities);
         };
     }
 
-    // ---- Local JWT validation: map scp -> SCOPE_*, permissions -> PERM_* ----
+    // ---- Local JWT validation: map scp -> SCOPE_*, permissions -> PERM_*, groups -> ROLE_* ----
     static JwtAuthenticationConverter jwtConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
@@ -99,6 +103,7 @@ public class OrdersApiApplication {
             addScopeAuthorities(authorities, jwt.getClaim("scp"));
             addScopeAuthorities(authorities, jwt.getClaimAsString("scope"));
             authorities.addAll(permissions(jwt.getClaim("permissions")));
+            authorities.addAll(roles(jwt.getClaim("groups")));   // v1.8 showcase: hasRole / @Secured / @RolesAllowed
             return authorities;
         });
         return converter;
@@ -109,6 +114,18 @@ public class OrdersApiApplication {
     static List<GrantedAuthority> permissions(Object claim) {
         List<GrantedAuthority> out = new ArrayList<>();
         if (claim instanceof Collection<?> c) c.forEach(p -> out.add(new SimpleGrantedAuthority("PERM_" + p)));
+        return out;
+    }
+
+    // v1.8: Okta group names -> ROLE_<NAME>: upper case, anything not A-Z/0-9 becomes "_".
+    // "FC Admins" -> ROLE_FC_ADMINS, "Sales" -> ROLE_SALES. hasRole('FC_ADMINS') adds the ROLE_ prefix itself.
+    static List<GrantedAuthority> roles(Object claim) {
+        List<GrantedAuthority> out = new ArrayList<>();
+        if (claim instanceof Collection<?> c) {
+            c.stream().map(g -> String.valueOf(g).trim().toUpperCase().replaceAll("[^A-Z0-9]+", "_").replaceAll("^_+|_+$", ""))
+                .filter(g -> !g.isEmpty()).distinct()
+                .forEach(g -> out.add(new SimpleGrantedAuthority("ROLE_" + g)));
+        }
         return out;
     }
 

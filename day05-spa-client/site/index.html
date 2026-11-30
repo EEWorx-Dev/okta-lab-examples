@@ -39,6 +39,28 @@
     <button data-call="POST /api/orders">POST /api/orders <small>needs orders:create</small></button>
     <button data-call="DELETE /api/orders/A-1001">DELETE /api/orders/A-1001 <small>needs orders:delete</small></button>
   </p>
+  <h3>Authorization showcase <small>(v1.8 API: one endpoint per method-security style; needs the v1.8 Orders API)</small></h3>
+  <p>
+    <button data-call="GET /api/authz/whoami">whoami <small>my authorities</small></button>
+    <button data-call="GET /api/authz">catalog <small>every rule</small></button>
+  </p>
+  <p>
+    <button data-call="GET /api/authz/scope">1 scope <small>SCOPE_orders:read</small></button>
+    <button data-call="GET /api/authz/permission">2 permission <small>PERM_orders:read</small></button>
+    <button data-call="GET /api/authz/any">3a hasAnyAuthority <small>create | admin</small></button>
+    <button data-call="GET /api/authz/scope-and-permission">3b AND <small>scope + PERM_orders:create</small></button>
+    <button data-call="GET /api/authz/scope-or-admin">3c OR <small>SCOPE_orders:delete | PERM_admin</small></button>
+    <button data-call="GET /api/authz/role">4 hasAnyRole <small>SALES | FC_ADMINS</small></button>
+  </p>
+  <p>
+    <button data-call="DELETE /api/authz/orders/A-1001">5 @RequiresPermission <small>orders:delete</small></button>
+    <button data-call="GET /api/authz/admin">6 @IsOrdersAdmin <small>meta-annotation</small></button>
+    <button data-call="GET /api/authz/orders/A-1001">7 @orderGuard <small>owner of A-1001?</small></button>
+    <button data-call="GET /api/authz/orders/A-2001/post">8a @PostAuthorize <small>owner of A-2001?</small></button>
+    <button data-call="GET /api/authz/orders">8b @PostFilter <small>my orders only</small></button>
+    <button data-call="GET /api/authz/secured">9a @Secured</button>
+    <button data-call="GET /api/authz/roles-allowed">9b @RolesAllowed</button>
+  </p>
   <p>
     <button id="refresh">Refresh tokens</button>
     <button id="revoke">Revoke access token (/v1/revoke)</button>
@@ -50,7 +72,7 @@
     <div><h3>ID token claims</h3><pre id="id"></pre></div>
     <div><h3>Access token claims</h3><pre id="at"></pre></div>
   </div>
-  <script src="config.js?v=1.7.3"></script>
-  <script src="app.js?v=1.7.3"></script>
+  <script src="config.js?v=1.8"></script>
+  <script src="app.js?v=1.8"></script>
 </body>
 </html>
