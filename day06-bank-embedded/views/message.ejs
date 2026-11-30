@@ -1,0 +1,10 @@
+<% var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <h1><%= typeof title === "string" ? title : "Notice" %></h1>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <p><a class="btn btn-primary" href="<%= typeof backHref === "string" ? backHref : (basePath || "/") %>"><%= typeof backLabel === "string" ? backLabel : "Continue" %></a></p>
+  </div>
+</section>
+<%- include("_foot") %>
