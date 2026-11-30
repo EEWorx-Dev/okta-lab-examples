@@ -1,0 +1,17 @@
+<% var title = "Authenticator code"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <p class="eyebrow">Additional verification</p>
+    <h1>Enter your app code</h1>
+    <p class="hint">Open <%= typeof authenticatorName === "string" ? authenticatorName : "your authenticator app" %> and type the six-digit code.</p>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <form method="post" action="<%= basePath %>/auth/otp" class="stack">
+      <label>6-digit code
+        <input type="text" name="code" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" required autofocus maxlength="8">
+      </label>
+      <button class="btn btn-primary" type="submit">Verify</button>
+    </form>
+  </div>
+</section>
+<%- include("_foot") %>

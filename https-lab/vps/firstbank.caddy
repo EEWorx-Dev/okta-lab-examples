@@ -1,0 +1,10 @@
+# FirstBank public hostname (not under LAB_DOMAIN). TLS-ALPN-01, same issuer as Caddyfile.http01.
+fb.eeworx.dev {
+	tls {
+		on_demand
+		import issuer/{$ACME_CHALLENGE:http}.caddy
+	}
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy firstbank:8080
+}

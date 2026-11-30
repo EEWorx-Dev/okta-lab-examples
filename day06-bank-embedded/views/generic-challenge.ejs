@@ -1,0 +1,15 @@
+<% var title = "Continue"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <p class="eyebrow">Additional step</p>
+    <h1>We need one more thing</h1>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <p class="hint">The identity engine asked for: <code><%= step && step.name %></code><% if (step && step.authenticator) { %> (<%= step.authenticator.displayName || step.authenticator.key %>)<% } %></p>
+    <form method="post" action="<%= basePath %>/auth/skip" class="stack">
+      <button class="btn btn-ghost" type="submit">Try skip</button>
+    </form>
+    <p class="fine"><a href="<%= basePath %>/login">Start again</a></p>
+  </div>
+</section>
+<%- include("_foot") %>
