@@ -1,0 +1,29 @@
+<% var title = (typeof mode !== "undefined" && mode === "enroll") ? "Create a passkey" : "Use your passkey"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <p class="eyebrow">Passkey</p>
+    <h1><%= mode === "enroll" ? "Create a passkey" : "Confirm with your passkey" %></h1>
+    <p class="hint">
+      <% if (mode === "enroll") { %>
+        Use Face ID, Windows Hello, Touch ID, or a security key as your second factor.
+      <% } else { %>
+        Use the passkey you enrolled for this customer ID.
+      <% } %>
+    </p>
+    <% if (typeof notice !== "undefined" && notice) { %><p class="alert-soft"><%= notice %></p><% } %>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <p class="fine">Relying party: <code><%= typeof rpId === "string" ? rpId : "" %></code></p>
+    <p id="wa-status" class="hint">Waiting for the browser…</p>
+    <div class="cta-row">
+      <button class="btn btn-primary" type="button" id="wa-retry">Try passkey again</button>
+      <form method="post" action="<%= basePath %>/auth/skip" class="inline">
+        <button class="btn btn-ghost" type="submit">Skip for now</button>
+      </form>
+    </div>
+    <script type="application/json" id="wa-options"><%- typeof webauthnOptions === "string" ? webauthnOptions : "{}" %></script>
+    <script>window.__FB_WEBAUTHN_MODE = "<%= mode %>"; window.__FB_WEBAUTHN_POST = "<%= basePath %>/auth/webauthn";</script>
+    <script src="/static/js/webauthn.js"></script>
+  </div>
+</section>
+<%- include("_foot") %>

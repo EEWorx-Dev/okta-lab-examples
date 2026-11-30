@@ -1,0 +1,24 @@
+<% var title = "Activate"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <p class="eyebrow">New to Internet Banking</p>
+    <h1>Activate your customer ID</h1>
+    <p class="hint">We already have your profile from the branch. Enter the customer ID and the date of birth we hold, and we will open Internet Banking — no public self-sign-up.</p>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <% if (typeof capBlocked !== "undefined" && capBlocked) { %>
+      <p class="alert-soft">This trial org is at its 10-user cap, so a STAGED customer cannot be activated yet. The app flow is in place; free a slot (without deleting existing users unless you choose to) and try again.</p>
+    <% } %>
+    <form method="post" action="<%= basePath %>/register" class="stack">
+      <label>Customer ID
+        <input type="text" name="custId" required autofocus value="<%= (typeof values !== "undefined" && values.custId) || "" %>" placeholder="CUST100001">
+      </label>
+      <label>Date of birth
+        <input type="date" name="dob" required value="<%= (typeof values !== "undefined" && values.dob) || "" %>">
+      </label>
+      <button class="btn btn-primary" type="submit">Verify and continue</button>
+    </form>
+    <p class="fine">Already activated? <a href="<%= basePath %>/login">Sign in</a></p>
+  </div>
+</section>
+<%- include("_foot") %>

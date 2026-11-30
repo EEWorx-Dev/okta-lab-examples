@@ -1,0 +1,30 @@
+<% var title = "Authenticator app"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card card-wide">
+    <p class="eyebrow">Additional factor</p>
+    <h1>Add an authenticator app</h1>
+    <p class="hint">Scan this code with Google Authenticator, Authy, or another TOTP app, then enter the six-digit code it shows.</p>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <div class="enroll-grid">
+      <div class="qr-box">
+        <% if (typeof qrDataUrl !== "undefined" && qrDataUrl) { %>
+          <img src="<%= qrDataUrl %>" alt="Authenticator QR code" width="220" height="220">
+        <% } else { %>
+          <p class="alert-soft">A QR code was not returned. Use the secret below if it is shown.</p>
+        <% } %>
+        <% if (typeof sharedSecret !== "undefined" && sharedSecret) { %>
+          <p class="secret-label">Can't scan? Enter this key in your app</p>
+          <p class="secret"><%= sharedSecret %></p>
+        <% } %>
+      </div>
+      <form method="post" action="<%= basePath %>/auth/otp" class="stack">
+        <label>6-digit code
+          <input type="text" name="code" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" required autofocus maxlength="8">
+        </label>
+        <button class="btn btn-primary" type="submit">Verify and continue</button>
+      </form>
+    </div>
+  </div>
+</section>
+<%- include("_foot") %>
