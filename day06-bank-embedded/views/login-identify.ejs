@@ -1,0 +1,18 @@
+<% var title = "Sign in"; var showSignOut = false; %>
+<%- include("_head") %>
+<section class="card-wrap">
+  <div class="card">
+    <p class="eyebrow">Sign in</p>
+    <h1>Welcome back</h1>
+    <p class="hint">Use the customer ID from your welcome letter, for example CUST100001.</p>
+    <% if (typeof error !== "undefined" && error) { %><p class="alert"><%= error %></p><% } %>
+    <form method="post" action="<%= basePath %>/login" class="stack">
+      <label>Customer ID
+        <input type="text" name="custId" autocomplete="username" required autofocus value="<%= typeof custId === "string" ? custId : "" %>">
+      </label>
+      <button class="btn btn-primary" type="submit">Continue</button>
+    </form>
+    <p class="fine">First time here? <a href="<%= basePath %>/register">Activate your customer ID</a></p>
+  </div>
+</section>
+<%- include("_foot") %>

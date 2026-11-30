@@ -11,6 +11,11 @@ okta-lab.env
 v17-trainer.env
 local.properties
 
+# FirstBank lab generated state / secrets (never commit)
+**/lab-credentials.txt
+**/created-ids.json
+**/activation-token.txt
+
 # Filenames that look like secret material, except the empty placeholder dir
 *secret*
 !https-lab/vps/secrets/

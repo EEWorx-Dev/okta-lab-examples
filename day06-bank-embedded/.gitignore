@@ -1,0 +1,8 @@
+node_modules/
+.env
+data/lab-credentials.txt
+data/activation-token.txt
+data/created-ids.json
+firstbank.env
+npm-debug.log*
+.DS_Store
