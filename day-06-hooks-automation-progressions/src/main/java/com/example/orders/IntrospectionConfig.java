@@ -62,6 +62,7 @@ public class IntrospectionConfig {
             authorities.addAll(OktaAuthorities.scopes(p.getAttribute("scp")));
             authorities.addAll(OktaAuthorities.permissions(p.getAttribute("permissions")));
             authorities.addAll(OktaAuthorities.roles(p.getAttribute("groups")));
+            authorities.addAll(OktaAuthorities.tier(p.getAttribute("customerTier")));   // Step 15
             return new DefaultOAuth2AuthenticatedPrincipal(p.getName(), p.getAttributes(), new ArrayList<>(authorities));
         };
     }
