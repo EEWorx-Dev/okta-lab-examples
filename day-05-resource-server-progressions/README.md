@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 01**.
+> This README grows with the code. At this commit it covers **Steps 01 to 02**.
 
 ## How to follow along
 
@@ -41,6 +41,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | Step | What you learn | Files touched | Try it | Expected |
 |---|---|---|---|---|
 | [01](#step-01-plain-spring-boot-orders-api) | A plain REST API with no security | `pom.xml`, `OrdersController`, `OrderStore`, `Order`, `application.properties` | `curl -i localhost:8081/api/orders` | `200` for everyone, even `DELETE` |
+| [02](#step-02-add-spring-security) | What the security starter does by default, then your own `SecurityFilterChain` | `pom.xml`, `SecurityConfig` (new), `OrdersApiTest` | `curl -i localhost:8081/api/orders` | `401` (`WWW-Authenticate: Basic`); `/healthz` still `200` |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -66,6 +67,49 @@ curl -i -X DELETE localhost:8081/api/orders/A-1001
 **Expected:** all four succeed for anyone. That's the problem the rest of the tutorial fixes.
 
 **Test:** `OrdersApiTest` checks that `/healthz` and full create/read/delete work with no credentials.
+
+## Step 02: Add Spring Security
+
+**Goal:** see what `spring-boot-starter-security` does by itself, then take control with a `SecurityFilterChain`.
+
+**A. Just the dependency (try it before you look at `SecurityConfig`).** Comment out the `@Bean` in `SecurityConfig`
+and restart. Spring Boot now:
+
+- locks **every** URL, including `/healthz`;
+- creates one in-memory user called `user` and prints its password at startup:
+  `Using generated security password: 3f6c…` (a new one each run, for development only);
+- sends a browser to a generated `/login` form (`302`), and gives curl `401` with `WWW-Authenticate: Basic`.
+
+```bash
+curl -i localhost:8081/healthz                       # 401: even health is locked
+curl -i -u user:<password-from-log> localhost:8081/api/orders   # 200
+```
+
+**B. Our own `SecurityFilterChain`.** Declaring the bean replaces Boot's default chain:
+
+```java
+http.authorizeHttpRequests(auth -> auth
+        .requestMatchers("/healthz").permitAll()
+        .anyRequest().authenticated())
+    .httpBasic(Customizer.withDefaults())                     // temporary, until Step 03
+    .sessionManagement(s -> s.sessionCreationPolicy(STATELESS))
+    .csrf(csrf -> csrf.disable());
+```
+
+- Rules are checked **top to bottom** and the first match wins, so put specific matchers before `anyRequest()`.
+- `STATELESS` and no CSRF: an API that never sets a session cookie can't be attacked with cross-site request forgery.
+  Browser apps that use cookies (Day 1 web login) must keep CSRF on.
+
+**Try it**
+
+```bash
+curl -i localhost:8081/healthz       # 200
+curl -i localhost:8081/api/orders    # 401, WWW-Authenticate: Basic realm="Realm"
+curl -i -u user:<password-from-log> localhost:8081/api/orders   # 200
+```
+
+**Test:** `OrdersApiTest` uses a fixed test user (`spring.security.user.*`) and the `httpBasic()` post-processor from
+`spring-security-test`: no credentials or a wrong password is `401`, the right one is `200`, and `createdBy` is now the login name.
 
 ## Okta settings these steps expect
 

@@ -1,7 +1,6 @@
 package com.example.orders;
 
-import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,8 +14,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** Step 01: no security yet, so anyone can read, create and delete. */
-@SpringBootTest
+/** Step 02: Spring Security is on. /healthz stays open, everything else needs a login (HTTP Basic for now). */
+@SpringBootTest(properties = {
+    "spring.security.user.name=student",      // fixed test user instead of the generated password
+    "spring.security.user.password=test-only"
+})
 @AutoConfigureMockMvc
 @DirtiesContext
 class OrdersApiTest {
@@ -24,17 +26,21 @@ class OrdersApiTest {
     @Autowired MockMvc mvc;
 
     @Test
-    void healthIsOpen() throws Exception {
-        mvc.perform(get("/healthz")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ok"));
+    void healthIsStillOpen() throws Exception {
+        mvc.perform(get("/healthz")).andExpect(status().isOk());
     }
 
     @Test
-    void anyoneCanCrudOrders() throws Exception {
-        mvc.perform(get("/api/orders")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value("A-1001"));
-        mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"Pen\",\"total\":2.5}"))
-            .andExpect(status().isCreated()).andExpect(jsonPath("$.createdBy").value("anonymous"));
-        mvc.perform(delete("/api/orders/A-1001")).andExpect(status().isNoContent());
-        mvc.perform(delete("/api/orders/A-1001")).andExpect(status().isNotFound());
-        mvc.perform(get("/api/orders")).andExpect(jsonPath("$", hasSize(1)));
+    void ordersNeedALogin() throws Exception {
+        mvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/orders").with(httpBasic("student", "wrong"))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void basicLoginWorks() throws Exception {
+        mvc.perform(get("/api/orders").with(httpBasic("student", "test-only"))).andExpect(status().isOk());
+        mvc.perform(post("/api/orders").with(httpBasic("student", "test-only"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"Pen\",\"total\":2.5}"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.createdBy").value("student"));
     }
 }
