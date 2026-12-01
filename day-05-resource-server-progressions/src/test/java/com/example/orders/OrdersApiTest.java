@@ -1,8 +1,11 @@
 package com.example.orders;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,19 +14,26 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** Step 02: Spring Security is on. /healthz stays open, everything else needs a login (HTTP Basic for now). */
+/**
+ * Step 03: Bearer tokens. jwt() from spring-security-test puts a ready-made Jwt in the security context,
+ * so no test ever calls Okta. The issuer below is unreachable on purpose.
+ */
 @SpringBootTest(properties = {
-    "spring.security.user.name=student",      // fixed test user instead of the generated password
-    "spring.security.user.password=test-only"
+    "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://127.0.0.1:9/oauth2/ausTEST",
+    "spring.security.oauth2.resourceserver.jwt.audiences=api://orders"
 })
 @AutoConfigureMockMvc
 @DirtiesContext
 class OrdersApiTest {
 
     @Autowired MockMvc mvc;
+    @MockitoBean JwtDecoder jwtDecoder;   // stands in for the Okta decoder (JWKS + iss/aud/exp checks)
 
     @Test
     void healthIsStillOpen() throws Exception {
@@ -31,16 +41,27 @@ class OrdersApiTest {
     }
 
     @Test
-    void ordersNeedALogin() throws Exception {
-        mvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/orders").with(httpBasic("student", "wrong"))).andExpect(status().isUnauthorized());
+    void noTokenIs401WithBearerChallenge() throws Exception {
+        mvc.perform(get("/api/orders")).andExpect(status().isUnauthorized())
+            .andExpect(header().string("WWW-Authenticate", containsString("Bearer")));
     }
 
     @Test
-    void basicLoginWorks() throws Exception {
-        mvc.perform(get("/api/orders").with(httpBasic("student", "test-only"))).andExpect(status().isOk());
-        mvc.perform(post("/api/orders").with(httpBasic("student", "test-only"))
+    void tokenTheDecoderRejectsIs401InvalidToken() throws Exception {
+        // what the real decoder does for a token with the wrong audience, a wrong issuer or a bad signature
+        when(jwtDecoder.decode("wrong-aud")).thenThrow(new BadJwtException("The aud claim is not valid"));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer wrong-aud"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string("WWW-Authenticate", containsString("invalid_token")));
+    }
+
+    @Test
+    void anyValidTokenCanCallTheApiForNow() throws Exception {
+        mvc.perform(get("/api/orders").with(jwt().jwt(j -> j.subject("elisha.ebenezer@eeworx.dev"))))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/orders").with(jwt().jwt(j -> j.subject("elisha.ebenezer@eeworx.dev")))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"Pen\",\"total\":2.5}"))
-            .andExpect(status().isCreated()).andExpect(jsonPath("$.createdBy").value("student"));
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.createdBy").value("elisha.ebenezer@eeworx.dev"));   // token "sub"
     }
 }
