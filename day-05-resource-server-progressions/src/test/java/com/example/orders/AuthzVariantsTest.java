@@ -7,6 +7,7 @@ import static com.example.orders.DemoUsers.parth;
 import static com.example.orders.DemoUsers.token;
 import static com.example.orders.DemoUsers.vishal;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -84,6 +85,21 @@ class AuthzVariantsTest {
         denied("/api/authz/secured", parth());
         allowed("/api/authz/roles-allowed", abhi());
         denied("/api/authz/roles-allowed", elisha());
+    }
+
+    @Test
+    void templatedMetaAnnotation() throws Exception {
+        mvc.perform(delete("/api/authz/orders/A-1001").with(abhi())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.wouldDelete").value("A-1001"));
+        mvc.perform(delete("/api/authz/orders/A-1001").with(parth())).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/authz/orders/A-1001").with(abhiMobile())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void plainMetaAnnotation() throws Exception {
+        allowed("/api/authz/admin", abhi());
+        denied("/api/authz/admin", parth());
+        denied("/api/authz/admin", abhiMobile());   // FC Admin, but the mobile client caps permissions
     }
 
     @Test
