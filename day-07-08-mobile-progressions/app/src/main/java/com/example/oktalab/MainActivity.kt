@@ -5,6 +5,7 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.example.oktalab.api.OrdersApiClient
 import com.example.oktalab.auth.TokenClaims
 import com.example.oktalab.config.LabConfig
 import com.okta.authfoundation.client.TokenInfo
@@ -18,10 +19,18 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Step 18: one screen that reads and checks the configuration.
  * Step 19: browser sign-in (Authorization Code + PKCE in a Custom Tab), claims, and a basic sign-out.
+ * Step 20: call the Day 5 orders API with the access token.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
     private val config get() = LabApplication.config
+
+    // Step 20: the API client asks for the current access token on every call (null = expired or signed out).
+    private val ordersApi by lazy {
+        OrdersApiClient(config.ordersApiBase, accessToken = {
+            LabApplication.credentials.getDefault().getOrNull()?.accessTokenIfNotExpired()
+        })
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +45,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.signIn).setOnClickListener { signIn() }
         findViewById<Button>(R.id.claims).setOnClickListener { withCredential { showClaims(it) } }
+        findViewById<Button>(R.id.whoami).setOnClickListener { lifecycleScope.launch { show("/whoami\n" + ordersApi.whoami().describe()) } }
+        findViewById<Button>(R.id.orders).setOnClickListener { lifecycleScope.launch { show("/api/orders\n" + ordersApi.listOrders().describe()) } }
         findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
 
         lifecycleScope.launch {
