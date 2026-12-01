@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 10**.
+> This README grows with the code. At this commit it covers **Steps 01 to 11**.
 
 ## How to follow along
 
@@ -50,6 +50,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [08](#step-08-ownership-and-data-filtering) | Ownership rules with a bean (`@orderGuard`), `@PostAuthorize`, `@PostFilter` | `authz/OrderGuard`, `authz/DemoOrder` (new), `authz/AuthzController`, `OwnershipTest` (new) | `curl -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders` | Elisha sees only `A-1001`, Parth only `A-2001`, Abhi all 4 |
 | [09](#step-09-cors-for-the-spa-and-whoami) | CORS for a browser SPA (`CORS_ALLOWED_ORIGINS`) and a `/whoami` debug endpoint | `SecurityConfig`, `application.properties`, `WhoAmIController` (new), `CorsAndWhoAmITest` (new) | `curl -i -X OPTIONS -H 'Origin: http://localhost:8085' -H 'Access-Control-Request-Method: GET' localhost:8081/api/orders` | `200` with `Access-Control-Allow-Origin` for a listed origin; `403` for others |
 | [10](#step-10-token-introspection) | Ask Okta on every call (`/v1/introspect`) so revoked tokens fail at once; two filter chains | `IntrospectionConfig`, `IntrospectionController` (new), `SecurityConfig` (`@Order(2)`), `application.properties`, `IntrospectionTest` (new) | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/introspect/orders` | `200` (`validatedBy: Okta introspection only`); after revoking the token: `401` |
+| [11](#step-11-tests-the-authorization-matrix) | Test authorization as a table with `spring-security-test` `jwt()` | `AuthorizationMatrixTest` (new), README | `mvn verify` | 89 tests, 0 failures, no Okta calls |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -469,6 +470,55 @@ with revoke on), and call it again (`401`). `/api/orders` with the same token ke
 
 **Test:** `IntrospectionTest` uses `opaqueToken()`. It covers the String/Boolean/List regression, `403` without the scope,
 `401` when introspection isn't configured, and a unit test of the audience check and authority mapping.
+
+## Step 11: Tests, the authorization matrix
+
+**Goal:** prove who can do what, and catch it when a change quietly opens or closes a door.
+
+`AuthorizationMatrixTest` turns the whole API into one table. Each row is method, path, user and expected status, and
+JUnit prints it as a sentence (`GET /api/authz/role as elisha -> 403`). A second table checks that every protected endpoint
+returns `401` without a token.
+
+```java
+Arguments.of("DELETE", "/api/orders/A-404", "elisha", 403),   // has the scope, not the permission
+Arguments.of("DELETE", "/api/orders/A-404", "abhi",   404),   // allowed; the order just doesn't exist
+Arguments.of("GET",    "/api/authz/orders/A-3001", "abhiMobile", 200),  // owner, even without PERM_admin
+```
+
+How the tests avoid Okta:
+
+| Tool | What it does |
+|---|---|
+| `@MockitoBean JwtDecoder` | replaces the Okta decoder, so there are no JWKS or discovery calls (the issuer is set to an unreachable address on purpose) |
+| `jwt().jwt(j -> …claim("scp", …).claim("permissions", …).claim("groups", …))` | puts a ready-made token in the security context |
+| `.authorities(t -> OktaAuthorities.jwtConverter().convert(t).getAuthorities())` | uses the **production** claim mapping, not the test default (`SCOPE_read`) |
+| `opaqueToken().attributes(…).authorities(…)` | the same idea for the introspection chain (Step 10) |
+| `DemoUsers` | the Day 5 users: Elisha (Customers), Parth (Sales), Abhi and Shwetha (FC Admins), Vishal (none), Abhi on mobile |
+
+| Test class | Tests | Covers |
+|---|---|---|
+| `AuthorizationMatrixTest` | 61 | every endpoint × user, plus `401` without a token |
+| `AuthzVariantsTest` | 8 | each `@PreAuthorize`/`@Secured`/`@RolesAllowed`/meta-annotation style |
+| `OwnershipTest` | 3 | `@orderGuard`, `@PostAuthorize`, `@PostFilter` |
+| `OrdersApiTest` | 6 | `/api/orders` scope + permission rules |
+| `CorsAndWhoAmITest` | 4 | preflight, rejected origin, CORS headers, `/whoami` |
+| `IntrospectionTest` | 4 | opaque principal (String/Boolean/List regression), audience check |
+| `OktaAuthoritiesTest` | 3 | claim to authority mapping, as a plain unit test |
+
+**Run:** `mvn verify`. The expected result is 89 tests, 0 failures, in a few seconds.
+
+**Exercise:** change `@PreAuthorize("hasAuthority('PERM_orders:read')")` on `OrdersController.list()` to `isAuthenticated()`
+and run the tests. The `GET /api/orders as vishal -> 403` row turns red. That's the point of the matrix.
+
+### Where this ends up compared with `../day05-resource-server`
+
+Same package, port, properties, claim mapping, `/api/authz/**` showcase, ownership demo, CORS and introspection. The
+reference also has extras that are left out here to keep each step small:
+
+- JSON error bodies naming the missing authority (here: the standard `WWW-Authenticate` header only);
+- `/api/orders/verified`, plus introspection on top of JWT for sensitive calls ("Example 2");
+- CSRF is disabled here because the API is stateless and uses bearer tokens only. The reference keeps Spring's default,
+  which already skips CSRF for bearer requests.
 
 ## Okta settings these steps expect
 
