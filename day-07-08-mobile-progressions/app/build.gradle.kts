@@ -37,6 +37,10 @@ android {
         buildConfigField("boolean", "REQUIRE_BIOMETRIC", local("requireBiometric", "false"))
         buildConfigField("int", "BIOMETRIC_TIMEOUT_SECONDS", local("biometricTimeoutSeconds", "0"))
 
+        // Step 22: Native SSO (Lab 7.4): a second native app and the audience its tokens are for.
+        buildConfigField("String", "SSO2_CLIENT_ID", str(local("sso2ClientId")))
+        buildConfigField("String", "AUDIENCE", str(local("audience", "api://orders")))
+
         // Step 19: web-authentication-ui registers the redirect activity for this scheme (com.example.oktalab).
         manifestPlaceholders["webAuthenticationRedirectScheme"] = signInRedirectUri.substringBefore(":")
     }

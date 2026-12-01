@@ -8,14 +8,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.oktalab.api.OrdersApiClient
 import com.example.oktalab.auth.BiometricPolicy
+import com.example.oktalab.auth.NativeSso
 import com.example.oktalab.auth.TokenClaims
 import com.example.oktalab.config.LabConfig
 import com.okta.authfoundation.BiometricAuthenticationException
 import com.okta.authfoundation.BiometricExceptionDetails
+import com.okta.authfoundation.client.OAuth2ClientBuilder
 import com.okta.authfoundation.client.TokenInfo
 import com.okta.authfoundation.credential.RevokeTokenType
 import com.okta.authfoundation.credential.kmp.Credential
 import com.okta.authfoundation.credential.kmp.TokenData
+import com.okta.oauth2.kmp.TokenExchangeFlow
 import com.okta.webauthenticationui.WebAuthentication
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -25,6 +28,7 @@ import kotlinx.serialization.json.JsonObject
  * Step 19: browser sign-in (Authorization Code + PKCE in a Custom Tab), claims, and a basic sign-out.
  * Step 20: call the Day 5 orders API with the access token.
  * Step 21: biometric unlock of the stored tokens, with cancel / lockout / changed-biometrics handling.
+ * Step 22: Native SSO token exchange for a second app (end of Day 7).
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
@@ -54,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.orders).setOnClickListener { lifecycleScope.launch { show("/api/orders\n" + ordersApi.listOrders().describe()) } }
         findViewById<Button>(R.id.unlock).setOnClickListener { unlock() }
         findViewById<Button>(R.id.resetLocal).setOnClickListener { resetLocalTokens() }
+        findViewById<Button>(R.id.nativeSso).setOnClickListener { withCredential { nativeSso(it) } }
         findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
 
         unlock() // reading the stored credential shows the biometric prompt when requireBiometric=true
@@ -111,6 +116,33 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    // Step 22: exchange app 1's id_token + device_secret for app 2's own tokens (Lab 7.4, no browser).
+    private suspend fun nativeSso(credential: Credential) {
+        val app2ClientId = BuildConfig.SSO2_CLIENT_ID
+        val problems = NativeSso.precheck(
+            signedInScopes = credential.scope(),
+            hasIdToken = credential.token.idToken != null,
+            hasDeviceSecret = credential.token.deviceSecret != null,
+            app1ClientId = config.clientId,
+            app2ClientId = app2ClientId,
+        )
+        if (problems.isNotEmpty()) {
+            show("Native SSO not ready:\n- " + problems.joinToString("\n- "))
+            return
+        }
+        val app2 = OAuth2ClientBuilder.create(config.issuer, app2ClientId, listOf("openid", "offline_access", "orders:read")).getOrThrow()
+        TokenExchangeFlow(app2).start(
+            idToken = credential.token.idToken!!,
+            deviceSecret = credential.token.deviceSecret!!,
+            scope = listOf("openid", "offline_access", "orders:read"),
+            audience = BuildConfig.AUDIENCE,
+        ).fold(
+            // App 2's tokens stay in memory here; a real second app keeps them in its own encrypted storage.
+            onSuccess = { show(NativeSso.describeResult(TokenClaims.parse(credential.token.accessToken), TokenClaims.parse(it.accessToken))) },
+            onFailure = { show("Token exchange failed: ${it.message}\n(Token Exchange grant on both apps and in the policy rule? device_sso allowed?)") }
+        )
     }
 
     private suspend fun showClaims(credential: Credential) {
