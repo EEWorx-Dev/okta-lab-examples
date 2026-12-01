@@ -11,23 +11,23 @@ same port (`8081`), same environment variables.
 
 ## How to follow along
 
-Every step is one commit on the `day05-progressions` branch, and each commit message starts with `Step NN:`.
+Every step is one commit on the `progressions` branch, and each commit message starts with `Step NN:`.
 
 ```bash
 git clone https://github.com/EEWorx-Dev/okta-lab-examples.git
 cd okta-lab-examples
-git checkout day05-progressions
+git checkout progressions
 git log --oneline --reverse -- day-05-resource-server-progressions   # one line per step
 
 # Jump to a step (detached HEAD) by its message, no SHA needed:
-git checkout $(git log day05-progressions --format=%h --grep='^Step 04:')
+git checkout $(git log progressions --format=%h --grep='^Step 04:')
 cd day-05-resource-server-progressions && mvn verify
 
 # What changed in one step, or between two steps:
 git show <sha> -- day-05-resource-server-progressions
 git diff <shaOfStep03> <shaOfStep05> -- day-05-resource-server-progressions
 
-git checkout day05-progressions   # back to the latest step
+git checkout progressions   # back to the latest step
 ```
 
 On GitHub, open any commit to see its diff, or compare two steps with
