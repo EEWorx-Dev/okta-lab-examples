@@ -12,7 +12,7 @@ either one can sit behind the hook Okta calls.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+. No new dependencies.
 
-> This README grows with the code. At this commit it covers **Steps 12 to 16**.
+> This README grows with the code. At this commit it covers **Steps 12 to 17**.
 
 ## How to follow along
 
@@ -60,6 +60,7 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 | [14](#step-14-token-inline-hook-adds-customertier) | A token inline hook: Okta asks your service while minting tokens; JSON Patch commands | `hooks/TokenHookController`, `hooks/CustomerTierDirectory` (new), `customer-tiers.csv`, `application.properties`, sample request, `TokenHookTest` | `curl -X POST -H "Authorization: $HOOK_SECRET" -d @src/test/resources/okta/token-hook-request.json localhost:8081/okta/token` | `com.okta.access.patch` + `com.okta.identity.patch` adding `customerTier: gold` |
 | [15](#step-15-the-orders-api-enforces-customertier-with-preauthorize) | Use a hook-added claim in `@PreAuthorize`: `customerTier` to `TIER_*`, failing closed | `OktaAuthorities`, `IntrospectionConfig`, `OrdersController`, `WhoAmIController`, `DemoUsers`, `CustomerTierTest` (new) | `curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"item":"YubiKey","total":55}' localhost:8081/api/orders/express` | Parth (gold) `201`; Abhi (standard) `403`; no claim `403` |
 | [16](#step-16-system-log-reader-with-a-filter-and-pagination) | `GET /api/v1/logs`: SCIM filter, bounded query, `Link rel="next"` pagination, Okta errors | `ops/SystemLogClient`, `OktaApi`, `OktaApiException`, `SystemLogCommand` (new), `OrdersApiApplication`, security configs, `FakeOkta` + 2 tests | `java -jar target/*.jar --app.mode=syslog --filter='eventType sw "user.lifecycle"' --hours=24` | one line per event, then `N of M event(s) shown ..., P page(s)` |
+| [17](#step-17-bulk-provisioning-idempotent-rate-limit-safe-auditable) | Idempotent CSV provisioning, `X-Rate-Limit-*` handling with backoff and jitter, a JSONL audit trail, dry run by default | `ops/RateLimitedOkta`, `BulkProvisioner`, `AuditLog`, `BulkProvisionCommand` (new), `sample-data/new-hires.csv`, `BulkProvisionerTest` | `java -jar target/*.jar --app.mode=provision --apply --okta-domain=http://localhost:9000 --group-id=00gSALES`, twice | 1st: `created=5` with `429` retries; 2nd: `existing=5 created=0` |
 
 ## Step 12: Event hook endpoint and the verification challenge
 
@@ -315,6 +316,79 @@ Expected output ends with a summary line such as
 
 **Stretch:** a **polling** query (no `until`) always returns a `next` link. Store it in a file and resume from it after a
 restart. Why is that more reliable than storing the last `published` time?
+
+## Step 17: Bulk provisioning: idempotent, rate-limit safe, auditable
+
+**Goal:** the deck's Day 6 lab (Lab 6.4). Provision a CSV of new hires into Okta and the `{px}-Sales` group so that a
+re-run creates no duplicates, a `429` is handled, and every decision is on record.
+
+**What changed**
+
+- `ops/RateLimitedOkta` (new): every management API call goes through it.
+  - **429**: wait until `X-Rate-Limit-Reset` (UTC epoch seconds) plus 0-499 ms jitter, then retry.
+  - **5xx**: exponential backoff (500 ms, 1 s, 2 s, 4 s) plus jitter.
+  - **Before the wall**: when `X-Rate-Limit-Remaining` drops to 2, pause until the window resets.
+  - Gives up after 5 attempts. The clock and the sleeper are injected, so the tests check every wait without sleeping.
+- `ops/BulkProvisioner` (new): per row `GET /api/v1/users/{login}`, then `200` means **exists** (never overwritten) and
+  `404` means **create** (`POST /api/v1/users?activate=false`, so the user is STAGED and gets no email). Then
+  `PUT /api/v1/groups/{gid}/users/{id}`, which is idempotent. A bad row is reported with `errorCode` and `errorId`, and the run goes on.
+- `ops/AuditLog` (new): append-only JSON Lines (`audit/provision-<run>.jsonl`), one line per decision, flushed at once,
+  with `X-Okta-Request-Id`, `X-Rate-Limit-Remaining`, attempts and Okta's `errorId`. It never holds the token.
+- `ops/BulkProvisionCommand` (new): `--app.mode=provision`. It's a **dry run by default**: only the lookups run.
+  Writes need `--apply`, and `--activate` is refused without `--apply`.
+- `sample-data/new-hires.csv` (new): the guide's 5 users at `example.com`. `.gitignore` adds `audit/`.
+- `BulkProvisionerTest` (new, 10 tests).
+
+| Property | How |
+|---|---|
+| Idempotent | the login is the key: look up first, create only on `404`, group add is a `PUT` |
+| Rate-limit safe | `X-Rate-Limit-Reset` on `429`, backoff on `5xx`, pause when `Remaining` is low, jitter everywhere |
+| Auditable | JSONL per decision with Okta's request id and errorId; a summary line at the end |
+| Safe by default | dry run unless `--apply`; STAGED unless `--activate`; `LAB_PREFIX` on login, email and costCenter |
+
+One bug is worth showing the class. `RestClient.uri(String)` treats the string as a **template** and encodes it again,
+so `jd-asha.rao%40example.com` went out as `%2540`, Okta answered `404` for a user that exists, and the re-run tried to
+create everyone again. Passing a `URI` fixes it, and `theLoginIsEncodedExactlyOnce` guards it.
+
+**How to run**
+
+```bash
+mvn package -DskipTests
+J=target/okta-orders-api-day06-0.0.1-SNAPSHOT.jar
+
+# 1) rehearse offline against the guide's mock (429 on every 4th call); run it twice
+node ../mock-okta/mock-okta.mjs &
+OKTA_TOKEN=test java -jar $J --app.mode=provision --apply --okta-domain=http://localhost:9000 --group-id=00gSALES --prefix=$PX
+#   1st run: "+ created" x5 and some "HTTP 429 ... retry 1 in 1900 ms"; 2nd run: "= exists" x5, created=0
+
+# 2) dry run against the org: lookups only (okta.users.read is enough)
+export OKTA_DOMAIN=https://{yourOktaDomain} OKTA_TOKEN=...      # API token: also OKTA_AUTH_SCHEME=SSWS
+java -jar $J --app.mode=provision --prefix=$PX                  # "+ would create ..." and "(dry run: nothing was written)"
+
+# 3) real run, when the trainer says (okta.users.manage + okta.groups.manage)
+java -jar $J --app.mode=provision --apply --group-id=$SALES_GROUP_ID --prefix=$PX
+jq -c 'select(.action != "exists")' audit/provision-*.jsonl     # what changed, with Okta request ids
+```
+
+Then verify with Step 16: `--app.mode=syslog --filter='eventType eq "user.lifecycle.create"' --hours=2 --prefix=$PX`.
+
+**Break it on purpose** (guide step 6): add a row with an invalid email. It fails with
+`HTTP 400 E0000001 Api validation failed: email ... (errorId ...)`, and the other rows still go through.
+
+### Day 6 tests at Step 17
+
+| Test class | Tests | Covers |
+|---|---|---|
+| `EventHookVerificationTest` | 5 | verification challenge, sample delivery (Step 12) |
+| `HookSecretTest` | 5 | constant-time compare, wrong or missing secret, fail closed (Step 13) |
+| `EventHookProcessingTest` | 4 | prefix filter, replay skipped, admin-only event list (Step 13) |
+| `TokenHookTest` | 5 | access + identity patch, default tier, secret (Step 14) |
+| `CustomerTierTest` | 8 | `@PreAuthorize` with `TIER_*`, missing claim fails closed (Step 15) |
+| `SystemLogClientTest` / `SystemLogCommandTest` | 8 + 1 | filter, `Link` pagination, errors, no-web command mode (Step 16) |
+| `BulkProvisionerTest` | 10 | dry run, re-run, 429/5xx, low-water pause, bad row, audit, encoding (Step 17) |
+| Day 5 classes (unchanged) | 89 | Steps 01-11 |
+
+**Run:** `mvn verify`. The expected result is 135 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
