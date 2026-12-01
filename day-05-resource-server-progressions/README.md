@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 05**.
+> This README grows with the code. At this commit it covers **Steps 01 to 06**.
 
 ## How to follow along
 
@@ -45,6 +45,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [03](#step-03-okta-resource-server-jwt-validation) | Validate Okta access tokens locally: signature, `iss`, `aud`, `exp` | `pom.xml`, `application.properties`, `SecurityConfig`, `OrdersApiTest` | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders` | `200` with a token for `api://orders`; `401 invalid_token` otherwise |
 | [04](#step-04-scope-based-url-authorization) | `SCOPE_*` authorities and per-method URL rules | `SecurityConfig`, `OrdersApiTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders/A-1001` | `403 insufficient_scope` unless the token has `orders:delete` |
 | [05](#step-05-map-groups-and-permissions-to-authorities) | A custom `JwtAuthenticationConverter`: `groups` to `ROLE_*`, `permissions` to `PERM_*` | `OktaAuthorities` (new), `SecurityConfig`, `DemoUsers` (test), `OktaAuthoritiesTest` (new), `OrdersApiTest` | `DELETE /api/orders/A-1001` as Elisha, then as Abhi | Elisha `403` (even with `orders:delete` in `scp`); Abhi `204` |
+| [06](#step-06-method-security-preauthorize-secured-rolesallowed) | `@EnableMethodSecurity`, `@PreAuthorize` (`hasAuthority`, `hasAnyAuthority`, `and`/`or`, `hasAnyRole`), `@Secured`, `@RolesAllowed` | `SecurityConfig`, `OrdersController`, `authz/AuthzController` (new), `AuthzVariantsTest` (new) | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/role` | Parth/Abhi `200`, Elisha `403` |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -252,6 +253,40 @@ but `DELETE` is still `403` because `permissions` doesn't include it.
 **Tests:** `OktaAuthoritiesTest` is a plain unit test of the mapping. The test helper `DemoUsers` builds tokens for the demo
 users and runs them through the **real** converter (`jwt().authorities(OktaAuthorities.jwtConverter()…)`), so the tests check
 the same mapping production uses. `OrdersApiTest` checks the table above, plus "has the permission but not the scope" giving `403`.
+
+## Step 06: Method security (`@PreAuthorize`, `@Secured`, `@RolesAllowed`)
+
+**Goal:** put authorization next to the code it protects, and learn the different styles.
+
+`@EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)` on `SecurityConfig` turns on `@PreAuthorize`/`@PostAuthorize`
+(always), `@Secured` and `@RolesAllowed`. The work is now split into two layers:
+
+- **URL rules** (filter chain): the coarse "did the client get the scope?" check, as in Step 04.
+- **Method rules** (`OrdersController`): the per-user check, `@PreAuthorize("hasAuthority('PERM_orders:delete')")`.
+
+`/api/authz/**` (`authz/AuthzController`) shows every style side by side:
+
+| Endpoint | Rule | 200 for | 403 for |
+|---|---|---|---|
+| `/api/authz/scope` | `hasAuthority('SCOPE_orders:read')` | any user whose client asked for `orders:read` (even Vishal) | tokens without the scope |
+| `/api/authz/permission` | `hasAuthority('PERM_orders:read')` | Elisha, Parth, Abhi | Vishal |
+| `/api/authz/any` | `hasAnyAuthority('PERM_orders:create','PERM_admin')` | Parth, Abhi | Elisha |
+| `/api/authz/scope-and-permission` | `hasAuthority('SCOPE_orders:create') and hasAuthority('PERM_orders:create')` | Parth | Elisha, Abhi on mobile |
+| `/api/authz/scope-or-admin` | `hasAuthority('SCOPE_orders:delete') or hasAuthority('PERM_admin')` | a token with `orders:delete`, or any admin | Parth via a read-only client |
+| `/api/authz/role` | `hasAnyRole('SALES','FC_ADMINS')` | Parth, Abhi (also on mobile: groups aren't capped) | Elisha |
+| `/api/authz/secured` | `@Secured("ROLE_FC_ADMINS")` | Abhi, Shwetha | Parth |
+| `/api/authz/roles-allowed` | `@RolesAllowed("FC_ADMINS")` | Abhi, Shwetha | Elisha |
+
+Things to notice:
+
+- `hasRole('X')` and `@RolesAllowed("X")` add `ROLE_` for you. `hasAuthority` and `@Secured` take the full name.
+- `@Secured` and `@RolesAllowed` can't do `and`/`or` or look at arguments. Use `@PreAuthorize` when you need that.
+- A method-security denial gives the same `403 insufficient_scope` as a URL rule. The `AccessDeniedException` is
+  thrown inside the controller, and the resource server's `BearerTokenAccessDeniedHandler` writes the response.
+
+**Try it:** `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/role` as Parth (`200`), then as Elisha (`403`).
+
+**Test:** `AuthzVariantsTest` has one test per style, with both an allowed and a denied caller.
 
 ## Okta settings these steps expect
 
