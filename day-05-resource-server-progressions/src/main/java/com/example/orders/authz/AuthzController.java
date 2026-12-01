@@ -6,11 +6,14 @@ import java.util.Map;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * Step 07: custom meta-annotations, @RequiresPermission("...") and @IsOrdersAdmin.
  * Step 06: every method-security style side by side. Each endpoint returns 200 with the rule it checked,
  * or 403 insufficient_scope when the caller's authorities don't satisfy it.
  *
@@ -81,5 +84,21 @@ public class AuthzController {
     @RolesAllowed("FC_ADMINS")
     public Map<String, Object> rolesAllowed(Authentication auth) {
         return ok("@RolesAllowed(\"FC_ADMINS\")", auth);
+    }
+
+    /** 9. Templated meta-annotation: becomes hasAuthority('PERM_orders:delete'). Nothing is really deleted. */
+    @DeleteMapping("/orders/{id}")
+    @RequiresPermission("orders:delete")
+    public Map<String, Object> deleteOrder(@PathVariable String id, Authentication auth) {
+        Map<String, Object> body = ok("@RequiresPermission(\"orders:delete\")", auth);
+        body.put("wouldDelete", id);
+        return body;
+    }
+
+    /** 10. Plain meta-annotation: SCOPE_orders:read and PERM_admin. */
+    @GetMapping("/admin")
+    @IsOrdersAdmin
+    public Map<String, Object> admin(Authentication auth) {
+        return ok("@IsOrdersAdmin", auth);
     }
 }

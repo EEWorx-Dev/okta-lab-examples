@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 06**.
+> This README grows with the code. At this commit it covers **Steps 01 to 07**.
 
 ## How to follow along
 
@@ -46,6 +46,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [04](#step-04-scope-based-url-authorization) | `SCOPE_*` authorities and per-method URL rules | `SecurityConfig`, `OrdersApiTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders/A-1001` | `403 insufficient_scope` unless the token has `orders:delete` |
 | [05](#step-05-map-groups-and-permissions-to-authorities) | A custom `JwtAuthenticationConverter`: `groups` to `ROLE_*`, `permissions` to `PERM_*` | `OktaAuthorities` (new), `SecurityConfig`, `DemoUsers` (test), `OktaAuthoritiesTest` (new), `OrdersApiTest` | `DELETE /api/orders/A-1001` as Elisha, then as Abhi | Elisha `403` (even with `orders:delete` in `scp`); Abhi `204` |
 | [06](#step-06-method-security-preauthorize-secured-rolesallowed) | `@EnableMethodSecurity`, `@PreAuthorize` (`hasAuthority`, `hasAnyAuthority`, `and`/`or`, `hasAnyRole`), `@Secured`, `@RolesAllowed` | `SecurityConfig`, `OrdersController`, `authz/AuthzController` (new), `AuthzVariantsTest` (new) | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/role` | Parth/Abhi `200`, Elisha `403` |
+| [07](#step-07-custom-meta-annotations) | Your own annotations: `@RequiresPermission("orders:delete")` (templated) and `@IsOrdersAdmin` | `authz/RequiresPermission`, `authz/IsOrdersAdmin`, `authz/AuthzConfig` (new), `authz/AuthzController`, `AuthzVariantsTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders/A-1001` | Abhi `200`, Parth `403` |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -287,6 +288,45 @@ Things to notice:
 **Try it:** `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/role` as Parth (`200`), then as Elisha (`403`).
 
 **Test:** `AuthzVariantsTest` has one test per style, with both an allowed and a denied caller.
+
+## Step 07: Custom meta-annotations
+
+**Goal:** stop copy-pasting SpEL strings. Give the rule a name.
+
+**Plain meta-annotation:** put `@PreAuthorize` on your own annotation.
+
+```java
+@Target({METHOD, TYPE}) @Retention(RUNTIME)
+@PreAuthorize("hasAuthority('SCOPE_orders:read') and hasAuthority('PERM_admin')")
+public @interface IsOrdersAdmin { }
+
+@GetMapping("/admin") @IsOrdersAdmin
+public Map<String, Object> admin(Authentication auth) { … }
+```
+
+**Templated meta-annotation:** a parameter goes into the expression.
+
+```java
+@PreAuthorize("hasAuthority('PERM_{value}')")
+public @interface RequiresPermission { String value(); }
+
+@DeleteMapping("/orders/{id}") @RequiresPermission("orders:delete")   // becomes hasAuthority('PERM_orders:delete')
+```
+
+- `{value}` is replaced **before** the SpEL is parsed. Watch the quotes: the template supplies `'…'` around the value.
+- **Spring Security 7 resolves templates by default.** On 6.3 to 6.5 you must publish an `AnnotationTemplateExpressionDefaults`
+  bean, or the placeholder stays as-is and every call gets `403`. We publish it anyway (`authz/AuthzConfig`, as a `static`
+  `@Bean`) so the code works on both versions.
+- A typo in a placeholder (`{valu}`) isn't reported. The check just fails with `403` for everyone, so test your annotations.
+
+| Endpoint | Annotation | 200 for | 403 for |
+|---|---|---|---|
+| `DELETE /api/authz/orders/{id}` | `@RequiresPermission("orders:delete")` | Abhi, Shwetha | Parth, Abhi on mobile |
+| `GET /api/authz/admin` | `@IsOrdersAdmin` | Abhi, Shwetha | Parth, Abhi on mobile (permissions capped) |
+
+The `DELETE` endpoint only reports `wouldDelete`. The real delete is still `/api/orders/{id}`.
+
+**Test:** `AuthzVariantsTest` gains `templatedMetaAnnotation` and `plainMetaAnnotation`.
 
 ## Okta settings these steps expect
 
