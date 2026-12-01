@@ -1,12 +1,13 @@
 package com.example.orders;
 
-import static org.hamcrest.Matchers.containsString;
-import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static com.example.orders.DemoUsers.abhi;
+import static com.example.orders.DemoUsers.elisha;
+import static com.example.orders.DemoUsers.parth;
+import static com.example.orders.DemoUsers.token;
+import static com.example.orders.DemoUsers.vishal;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -15,14 +16,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** Step 04: scopes. GET needs orders:read, POST orders:create, DELETE orders:delete. */
+/** Step 05: every demo user's token has ALL orders scopes, so only the user's permissions decide. */
 @SpringBootTest(properties = {
     "okta.oauth2.issuer=https://127.0.0.1:9/oauth2/ausTEST",
     "okta.oauth2.audience=api://orders"
@@ -34,39 +34,45 @@ class OrdersApiTest {
     @Autowired MockMvc mvc;
     @MockitoBean JwtDecoder jwtDecoder;
 
-    /** An Okta-style access token: scopes in "scp" (a list), not the "scope" string jwt() adds by default. */
-    static JwtRequestPostProcessor token(String... scopes) {
-        return jwt().jwt(j -> j.claims(c -> c.remove("scope")).subject("student@example.com").claim("scp", List.of(scopes)));
+    static MockHttpServletRequestBuilder newOrder() {
+        return post("/api/orders").contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"Pen\",\"total\":2.5}");
     }
 
     @Test
-    void healthIsStillOpen() throws Exception {
+    void healthAndNoToken() throws Exception {
         mvc.perform(get("/healthz")).andExpect(status().isOk());
-    }
-
-    @Test
-    void noTokenIs401() throws Exception {
         mvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
-        when(jwtDecoder.decode("wrong-aud")).thenThrow(new BadJwtException("The aud claim is not valid"));
-        mvc.perform(get("/api/orders").header("Authorization", "Bearer wrong-aud")).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void readScopeCanOnlyRead() throws Exception {
-        mvc.perform(get("/api/orders").with(token("openid", "orders:read"))).andExpect(status().isOk());
-        mvc.perform(post("/api/orders").with(token("openid", "orders:read"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"Pen\",\"total\":2.5}"))
-            .andExpect(status().isForbidden())
-            .andExpect(header().string("WWW-Authenticate", containsString("insufficient_scope")));
-        mvc.perform(delete("/api/orders/A-1001").with(token("orders:read"))).andExpect(status().isForbidden());
+    void customersCanOnlyRead() throws Exception {
+        mvc.perform(get("/api/orders").with(elisha())).andExpect(status().isOk());
+        mvc.perform(newOrder().with(elisha())).andExpect(status().isForbidden());
+        // the token HAS SCOPE_orders:delete, but Elisha has no PERM_orders:delete
+        mvc.perform(delete("/api/orders/A-1001").with(elisha())).andExpect(status().isForbidden());
     }
 
     @Test
-    void eachMethodNeedsItsOwnScope() throws Exception {
-        mvc.perform(get("/api/orders").with(token("openid"))).andExpect(status().isForbidden());
-        mvc.perform(post("/api/orders").with(token("orders:create"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"Pen\",\"total\":2.5}"))
-            .andExpect(status().isCreated());
-        mvc.perform(delete("/api/orders/A-1001").with(token("orders:delete"))).andExpect(status().isNoContent());
+    void salesCanReadAndCreate() throws Exception {
+        mvc.perform(newOrder().with(parth())).andExpect(status().isCreated());
+        mvc.perform(delete("/api/orders/A-1001").with(parth())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void fcAdminsCanDelete() throws Exception {
+        mvc.perform(delete("/api/orders/A-1001").with(abhi())).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void noOrdersGroupMeansNoAccess() throws Exception {
+        mvc.perform(get("/api/orders").with(vishal())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void permissionWithoutScopeIsStillDenied() throws Exception {
+        // Parth may create, but this client did not ask for orders:create
+        mvc.perform(newOrder().with(token("parth.dubey@firstcitizens.com", List.of("openid", "orders:read"),
+                List.of("orders:read", "orders:create"), List.of("Sales"))))
+            .andExpect(status().isForbidden());
     }
 }
