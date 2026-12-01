@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 07**.
+> This README grows with the code. At this commit it covers **Steps 01 to 08**.
 
 ## How to follow along
 
@@ -47,6 +47,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [05](#step-05-map-groups-and-permissions-to-authorities) | A custom `JwtAuthenticationConverter`: `groups` to `ROLE_*`, `permissions` to `PERM_*` | `OktaAuthorities` (new), `SecurityConfig`, `DemoUsers` (test), `OktaAuthoritiesTest` (new), `OrdersApiTest` | `DELETE /api/orders/A-1001` as Elisha, then as Abhi | Elisha `403` (even with `orders:delete` in `scp`); Abhi `204` |
 | [06](#step-06-method-security-preauthorize-secured-rolesallowed) | `@EnableMethodSecurity`, `@PreAuthorize` (`hasAuthority`, `hasAnyAuthority`, `and`/`or`, `hasAnyRole`), `@Secured`, `@RolesAllowed` | `SecurityConfig`, `OrdersController`, `authz/AuthzController` (new), `AuthzVariantsTest` (new) | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/role` | Parth/Abhi `200`, Elisha `403` |
 | [07](#step-07-custom-meta-annotations) | Your own annotations: `@RequiresPermission("orders:delete")` (templated) and `@IsOrdersAdmin` | `authz/RequiresPermission`, `authz/IsOrdersAdmin`, `authz/AuthzConfig` (new), `authz/AuthzController`, `AuthzVariantsTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders/A-1001` | Abhi `200`, Parth `403` |
+| [08](#step-08-ownership-and-data-filtering) | Ownership rules with a bean (`@orderGuard`), `@PostAuthorize`, `@PostFilter` | `authz/OrderGuard`, `authz/DemoOrder` (new), `authz/AuthzController`, `OwnershipTest` (new) | `curl -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders` | Elisha sees only `A-1001`, Parth only `A-2001`, Abhi all 4 |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -328,6 +329,53 @@ public @interface RequiresPermission { String value(); }
 The `DELETE` endpoint only reports `wouldDelete`. The real delete is still `/api/orders/{id}`.
 
 **Test:** `AuthzVariantsTest` gains `templatedMetaAnnotation` and `plainMetaAnnotation`.
+
+## Step 08: Ownership and data filtering
+
+**Goal:** "may this user see **this** order?" Roles and permissions can't answer that. The data can.
+
+Demo orders (`authz/OrderGuard`), with each owner being the user's Okta login, which is the token's `sub`:
+
+| Order | Owner |
+|---|---|
+| `A-1001` | Elisha |
+| `A-2001` | Parth |
+| `A-3001` | Abhi |
+| `A-3002` | Shwetha |
+
+Three techniques:
+
+```java
+// 1. A Spring bean inside the rule, with the method argument #id. Runs BEFORE the method.
+@GetMapping("/orders/{id}")
+@PreAuthorize("@orderGuard.canView(authentication, #id)")
+
+// 2. Runs AFTER the method and checks what it returned.
+@GetMapping("/orders/{id}/post")
+@PostAuthorize("returnObject.owner().equalsIgnoreCase(authentication.name) or hasAuthority('PERM_admin')")
+
+// 3. Filters a returned collection element by element.
+@GetMapping("/orders")
+@PreAuthorize("hasAuthority('PERM_orders:read')")
+@PostFilter("filterObject.owner().equalsIgnoreCase(authentication.name) or hasAuthority('PERM_admin')")
+```
+
+| Call | Elisha | Parth | Abhi | Abhi on mobile | Vishal |
+|---|---|---|---|---|---|
+| `GET /api/authz/orders/A-1001` | 200 (owner) | 403 | 200 (admin) | 403 (no `PERM_admin` on mobile) | 403 |
+| `GET /api/authz/orders/NOPE` | 403 | 403 | 404 | 403 | 403 |
+| `GET /api/authz/orders/A-2001/post` | 403 | 200 | 200 | 403 | 403 |
+| `GET /api/authz/orders` | `[A-1001]` | `[A-2001]` | all 4 | `[A-3001]` | 403 |
+
+Things to notice:
+
+- Keep the business rule in plain Java (`OrderGuard.canView`), where it's readable and unit-testable, instead of a long SpEL string.
+- Non-admins get `403`, not `404`, for an id that doesn't exist, so they can't probe which ids exist.
+- `@PostAuthorize` **runs the method first**. Don't use it on methods with side effects (writes, emails).
+- `@PostFilter` needs a **mutable** collection and filters in memory. For large tables, filter in the query instead.
+- `#id` works because Spring Boot compiles with `-parameters`.
+
+**Test:** `OwnershipTest` covers the table above.
 
 ## Okta settings these steps expect
 
