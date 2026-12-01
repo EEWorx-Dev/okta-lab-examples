@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 03**.
+> This README grows with the code. At this commit it covers **Steps 01 to 04**.
 
 ## How to follow along
 
@@ -43,6 +43,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [01](#step-01-plain-spring-boot-orders-api) | A plain REST API with no security | `pom.xml`, `OrdersController`, `OrderStore`, `Order`, `application.properties` | `curl -i localhost:8081/api/orders` | `200` for everyone, even `DELETE` |
 | [02](#step-02-add-spring-security) | What the security starter does by default, then your own `SecurityFilterChain` | `pom.xml`, `SecurityConfig` (new), `OrdersApiTest` | `curl -i localhost:8081/api/orders` | `401` (`WWW-Authenticate: Basic`); `/healthz` still `200` |
 | [03](#step-03-okta-resource-server-jwt-validation) | Validate Okta access tokens locally: signature, `iss`, `aud`, `exp` | `pom.xml`, `application.properties`, `SecurityConfig`, `OrdersApiTest` | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders` | `200` with a token for `api://orders`; `401 invalid_token` otherwise |
+| [04](#step-04-scope-based-url-authorization) | `SCOPE_*` authorities and per-method URL rules | `SecurityConfig`, `OrdersApiTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders/A-1001` | `403 insufficient_scope` unless the token has `orders:delete` |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -166,6 +167,38 @@ Try an ID token instead of the access token, or a token from another authorizati
 
 **Test:** the Okta `JwtDecoder` is replaced with a `@MockitoBean`, and `jwt()` supplies the token, so no test calls Okta.
 The tests cover no token (`401 Bearer`), a rejected token (`401 invalid_token`), and a valid token (`200`, with `createdBy` set to `sub`).
+
+## Step 04: Scope-based URL authorization
+
+**Goal:** a valid token isn't enough. The token must also carry the **scope** for what it's trying to do.
+
+Okta puts granted scopes in the access token's `scp` claim (a JSON array). Spring maps each one to an authority
+called `SCOPE_<scope>`, so `"scp": ["openid","orders:read"]` becomes `SCOPE_openid` and `SCOPE_orders:read`.
+
+```java
+.requestMatchers(HttpMethod.GET,    "/api/orders/**").hasAuthority("SCOPE_orders:read")
+.requestMatchers(HttpMethod.POST,   "/api/orders/**").hasAuthority("SCOPE_orders:create")
+.requestMatchers(HttpMethod.DELETE, "/api/orders/**").hasAuthority("SCOPE_orders:delete")
+.requestMatchers("/api/**").authenticated()
+```
+
+- A missing scope gives `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`. `401` means "who are you?"
+  and `403` means "I know you, but no".
+- Ask for the scopes when you sign in. In the SPA, put `openid profile email orders:read orders:create` in the Scopes box.
+- **Scopes describe what the client app may do, not what the user may do.** Okta grants any scope the access policy
+  rule allows **for that client**, to **every** user. If the rule says "any scopes", Elisha (a Customer) can ask for
+  `orders:delete` and get it. Locking the rule down to an explicit list stops scopes nobody should request, but it still
+  doesn't separate one user from another. Step 05 adds the per-user part.
+
+**Try it** with tokens that have different scopes:
+
+```bash
+curl -i -H "Authorization: Bearer $READ_TOKEN" localhost:8081/api/orders                 # 200
+curl -i -X DELETE -H "Authorization: Bearer $READ_TOKEN" localhost:8081/api/orders/A-1001 # 403 insufficient_scope
+```
+
+**Test:** a small `token(String... scopes)` helper builds Okta-style tokens with a `scp` array. The tests show that
+`orders:read` can only read, and that each HTTP method needs its own scope.
 
 ## Okta settings these steps expect
 
