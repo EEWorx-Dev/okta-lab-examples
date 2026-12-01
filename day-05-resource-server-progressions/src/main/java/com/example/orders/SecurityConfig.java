@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.Customizer;
@@ -16,6 +17,8 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
+ * Step 10: this JWT chain is now @Order(2); IntrospectionConfig adds an @Order(1) chain for /introspect/** only.
+ *
  * Step 09: CORS for the browser SPA (CORS_ALLOWED_ORIGINS). Preflight OPTIONS requests carry no token, so CORS
  * must be answered by Spring Security BEFORE authentication: http.cors(...) does that.
  *
@@ -48,6 +51,7 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Order(2)
     SecurityFilterChain api(HttpSecurity http) throws Exception {
         http
             .cors(Customizer.withDefaults())   // uses the CorsConfigurationSource bean above
