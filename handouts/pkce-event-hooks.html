@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OAuth PKCE &amp; Okta Event Hook Verification — Quick Reference</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    margin: 0; padding: 0;
+    background: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    color-adjust: exact;
+  }
+  body {
+    font-family: "IBM Plex Sans", "Source Sans 3", "Liberation Sans", sans-serif;
+    color: #15202b;
+    font-size: 7.9pt;
+    line-height: 1.22;
+  }
+  .page {
+    width: 210mm;
+    height: 297mm;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  header {
+    background: #0a2540;
+    color: #fff;
+    padding: 2.4mm 8mm 2.0mm;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8mm;
+    flex: 0 0 auto;
+  }
+  header h1 {
+    font-family: "IBM Plex Sans", sans-serif;
+    font-weight: 600;
+    font-size: 11.4pt;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+  header .sub {
+    font-size: 7.3pt;
+    font-weight: 500;
+    color: #9ec4e8;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    padding-top: 1.5pt;
+  }
+
+  .block { flex: 0 0 auto; min-height: 0; }
+  .block > h2 {
+    margin: 0.9mm 8mm 0;
+  }
+  .block.hooks > h2 { margin-top: 0.85mm; }
+  .block .kicker {
+    margin: -0.2mm 8mm 0.3mm;
+    font-size: 7.3pt;
+    color: #3d4f63;
+    font-weight: 500;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    padding: 0;
+    min-height: 0;
+  }
+  .col {
+    padding: 0.9mm 6.5mm 1.0mm 8mm;
+    display: flex;
+    flex-direction: column;
+    gap: 1.3mm;
+    min-width: 0;
+  }
+  .col-right {
+    padding-left: 6.5mm;
+    padding-right: 8mm;
+    border-left: 0.35pt solid #d5dde6;
+  }
+
+  h2 {
+    font-size: 9pt;
+    font-weight: 600;
+    color: #0a2540;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    margin: 0 0 0.5mm 0;
+    padding-bottom: 0.8mm;
+    border-bottom: 1.6pt solid #1662dd;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1.8mm;
+  }
+  h2 .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12.5pt;
+    height: 12.5pt;
+    border-radius: 50%;
+    background: #1662dd;
+    color: #fff;
+    font-size: 7pt;
+    font-weight: 700;
+    flex: 0 0 12.5pt;
+    letter-spacing: 0;
+  }
+  h2 .tag {
+    margin-left: auto;
+    font-size: 6.15pt;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #1662dd;
+    border: 0.7pt solid #1662dd;
+    padding: 0.2mm 1.4mm;
+    border-radius: 1pt;
+  }
+
+  h3 {
+    font-size: 6.6pt;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #1662dd;
+    margin: 0 0 0.6mm 0;
+  }
+
+  p { margin: 0 0 1.1mm 0; }
+  p:last-child { margin-bottom: 0; }
+  strong { font-weight: 600; color: #0a2540; }
+  code, .mono {
+    font-family: "IBM Plex Mono", "Source Code Pro", "Liberation Mono", monospace;
+    font-size: 7pt;
+    font-weight: 500;
+  }
+  p code, li code, td code, .inline-code {
+    background: #eef2f7;
+    border: 0.4pt solid #d8e0e8;
+    padding: 0 1.5pt;
+    border-radius: 1.5pt;
+    color: #0a2540;
+    font-size: 6.9pt;
+    white-space: nowrap;
+  }
+
+  .problem {
+    background: #fff6e8;
+    border-left: 2.4pt solid #d97706;
+    padding: 1.0mm 1.8mm 1.0mm 2.0mm;
+    border-radius: 0 2pt 2pt 0;
+  }
+  .problem h3 { color: #b45309; }
+
+  table.terms {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.7pt;
+    line-height: 1.26;
+  }
+  table.terms td {
+    text-align: left;
+    vertical-align: top;
+    padding: 0.5mm 1.6mm 0.5mm 0;
+    border-bottom: 0.4pt solid #d5dde6;
+  }
+  table.terms tr:last-child td { border-bottom: none; padding-bottom: 0; }
+  table.terms tr:first-child td { padding-top: 0; }
+  table.terms td.k {
+    width: 36%;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 6.5pt;
+    font-weight: 600;
+    color: #0a2540;
+    padding-right: 2mm;
+    line-height: 1.25;
+  }
+
+  ol.flow {
+    list-style: none;
+    counter-reset: step;
+    margin: 0;
+    padding: 0;
+  }
+  ol.flow li {
+    counter-increment: step;
+    position: relative;
+    padding: 0 0 0.55mm 5.1mm;
+    margin: 0;
+  }
+  ol.flow li:last-child { padding-bottom: 0; }
+  ol.flow li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0.15mm;
+    width: 3.8mm;
+    height: 3.8mm;
+    border-radius: 50%;
+    background: #0a2540;
+    color: #fff;
+    font-size: 6.2pt;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    line-height: 3.8mm;
+  }
+
+  .why {
+    background: #eef6ff;
+    border-left: 2.4pt solid #1662dd;
+    padding: 1.0mm 1.8mm 1.0mm 2.0mm;
+    border-radius: 0 2pt 2pt 0;
+  }
+  .why h3 { color: #0b4aa2; }
+  .tip { font-size: 7.5pt; color: #1c2a38; }
+  .tip strong { color: #0a2540; }
+
+  .seq {
+    background: #f4f7fb;
+    border: 0.5pt solid #c9d4e0;
+    border-radius: 2pt;
+    padding: 0.9mm 1.5mm 0.95mm;
+  }
+  .oneline { font-size: 6.45pt; line-height: 1.35; color: #15202b; }
+  .oneline b { font-weight: 600; color: #1662dd; }
+  .oneline .arr { color: #1662dd; font-weight: 700; padding: 0 0.45mm; }
+  .oneline .mono {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 6.1pt;
+    font-weight: 500;
+  }
+
+  /* Replay attacks band */
+  .replay {
+    flex: 0 0 auto;
+    background: #fff8f0;
+    border-top: 0.6pt solid #f0d2b0;
+    border-bottom: 0.6pt solid #f0d2b0;
+    padding: 0.9mm 8mm 1.0mm;
+  }
+  .replay h2 {
+    border-bottom-color: #d97706;
+    margin-bottom: 1.0mm;
+  }
+  .replay h2 .num { background: #d97706; }
+  .replay-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.0mm 6mm;
+  }
+  .ri {
+    display: grid;
+    grid-template-columns: 4.4mm 1fr;
+    gap: 0 1.8mm;
+    align-items: start;
+  }
+  .ri .n {
+    width: 4.4mm;
+    height: 4.4mm;
+    border-radius: 50%;
+    background: #b45309;
+    color: #fff;
+    font-size: 6.15pt;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    margin-top: 0.15mm;
+  }
+  .ri h3 { color: #b45309; margin: 0 0 0.35mm 0; }
+  .ri p { font-size: 7.55pt; line-height: 1.28; margin: 0; }
+
+  table.params {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.55pt;
+  }
+  table.params th {
+    text-align: left;
+    font-size: 6.15pt;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #fff;
+    background: #0a2540;
+    padding: 0.7mm 1.7mm;
+  }
+  table.params th:first-child { border-radius: 2pt 0 0 0; }
+  table.params th:last-child { border-radius: 0 2pt 0 0; }
+  table.params td {
+    vertical-align: top;
+    padding: 0.65mm 1.7mm;
+    border-bottom: 0.4pt solid #d5dde6;
+    background: #fff;
+  }
+  table.params tr:last-child td { border-bottom: none; }
+  table.params td:first-child {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 6.7pt;
+    font-weight: 600;
+    white-space: nowrap;
+    width: 16%;
+    color: #0a2540;
+  }
+
+  pre {
+    font-family: "IBM Plex Mono", "Source Code Pro", monospace;
+    font-size: 6.15pt;
+    line-height: 1.3;
+    background: #0a2540;
+    color: #e8eef4;
+    padding: 1.4mm 2.0mm;
+    border-radius: 2.5pt;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    font-weight: 400;
+  }
+  pre .ann { color: #7dd3fc; }
+  pre .kw  { color: #f0abfc; }
+  pre .typ { color: #86efac; }
+  pre .str { color: #fcd34d; }
+  pre .cm  { color: #94a3b8; font-style: italic; }
+  pre .fn  { color: #93c5fd; }
+
+  .notes ul { list-style: none; margin: 0; padding: 0; }
+  .notes li { position: relative; padding: 0 0 0.7mm 3.2mm; }
+  .notes li:last-child { padding-bottom: 0; }
+  .notes li::before {
+    content: "▸";
+    position: absolute;
+    left: 0; top: 0;
+    color: #1662dd;
+    font-size: 7pt;
+    font-weight: 700;
+  }
+
+  .related {
+    flex: 0 0 auto;
+    background: #f3f6fa;
+    padding: 0.7mm 8mm 0.7mm;
+    border-top: 0.35pt solid #d5dde6;
+  }
+  .related h2 { margin-bottom: 0.9mm; }
+  .related .lead { margin: 0 0 0.8mm 0; }
+  .related table.params td { background: #fff; }
+
+  .contrast {
+    flex: 0 0 auto;
+    background: #0a2540;
+    color: #fff;
+    padding: 1.2mm 8mm 1.9mm;
+  }
+  .contrast h2 {
+    color: #fff;
+    border-bottom: 1.6pt solid #3b82f6;
+    margin-bottom: 1.1mm;
+  }
+  .contrast h2 .num { background: #3b82f6; }
+  table.contrast-t {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.7pt;
+  }
+  table.contrast-t th, table.contrast-t td {
+    text-align: left;
+    vertical-align: top;
+    padding: 0.7mm 3mm 0.7mm 0;
+  }
+  table.contrast-t th {
+    font-size: 7.1pt;
+    font-weight: 600;
+    color: #93c5fd;
+    letter-spacing: 0.02em;
+    border-bottom: 0.6pt solid #1e4970;
+    padding-bottom: 0.7mm;
+  }
+  table.contrast-t td { border-bottom: 0.4pt solid #1e4970; }
+  table.contrast-t tr:last-child td { border-bottom: none; padding-bottom: 0; }
+  table.contrast-t td.rk {
+    width: 16%;
+    font-weight: 600;
+    color: #bfdbfe;
+    letter-spacing: 0.02em;
+  }
+  table.contrast-t th:nth-child(2),
+  table.contrast-t td:nth-child(2) { width: 42%; }
+
+  .contrast .foot {
+    margin-top: 1.1mm;
+    padding-top: 0.9mm;
+    border-top: 0.4pt solid #1e4970;
+    display: flex;
+    justify-content: space-between;
+    gap: 8mm;
+    font-size: 6.4pt;
+    letter-spacing: 0.04em;
+    font-weight: 500;
+    color: #8aa0b8;
+  }
+  .contrast .foot strong { color: #c5d4e3; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <h1>OAuth PKCE &amp; Okta Event Hook Verification — Quick Reference</h1>
+  <div class="sub">Okta IAM Training</div>
+</header>
+
+<section class="block">
+  <h2><span class="num">1</span> PKCE — Proof Key for Code Exchange <span class="tag">RFC 7636</span></h2>
+  <div class="body">
+    <div class="col">
+      <div class="problem">
+        <h3>The problem it solves</h3>
+        <p>In the Authorization Code flow the browser returns with <code>?code=…</code>. A public client (SPA or mobile) has no client secret, so anyone who intercepts that code can swap it for tokens — a malicious app on the same custom URI scheme, a leaky log, or browser history. PKCE ties the code to the client instance that started the login.</p>
+      </div>
+      <section>
+        <h3>The pieces</h3>
+        <table class="terms">
+          <tr>
+            <td class="k">code_verifier</td>
+            <td>A random secret string, 43–128 characters, minted fresh by the client for each login. It stays in the client and is never sent on the front channel.</td>
+          </tr>
+          <tr>
+            <td class="k">code_challenge</td>
+            <td><code>BASE64URL(SHA256(code_verifier))</code>, with no padding. This value is safe to expose.</td>
+          </tr>
+          <tr>
+            <td class="k">code_challenge_method</td>
+            <td>Always <code>S256</code>. <code>plain</code> exists in the spec, but Okta requires S256 for SPAs — never use <code>plain</code>.</td>
+          </tr>
+        </table>
+      </section>
+      <section class="why">
+        <h3>Why it works</h3>
+        <p>An attacker can see the challenge and the code, but a SHA-256 hash cannot be reversed to recover the verifier. Without the verifier, the stolen code is useless. <strong>OAuth 2.1 makes PKCE mandatory for all clients</strong> — including confidential (server) apps that already have a client secret.</p>
+        <p class="tip" style="margin-top:1mm;margin-bottom:0"><strong>Classroom tip.</strong> DevTools → Network: <code>/authorize</code> shows <code>code_challenge</code>; <code>/token</code> shows <code>code_verifier</code>. The Day 5 SPA and mobile SDK apply PKCE automatically.</p>
+      </section>
+    </div>
+    <div class="col">
+      <section>
+        <h3>The flow, step by step</h3>
+        <ol class="flow">
+          <li>The SPA generates <code>code_verifier</code>, hashes it into <code>code_challenge</code>, and stores the verifier in sessionStorage. The Okta SDK does this for you.</li>
+          <li>The browser is sent to <code>/v1/authorize</code> with <code>response_type=code</code>, <code>client_id</code>, <code>code_challenge</code>, <code>code_challenge_method=S256</code>, <code>state</code>, and <code>nonce</code>.</li>
+          <li>Okta authenticates the user and <strong>stores the challenge against the code it issues</strong>.</li>
+          <li>Okta redirects back to <code>redirect_uri?code=abc123&amp;state=…</code></li>
+          <li>The SPA calls <code>POST /v1/token</code> with <code>grant_type=authorization_code</code>, <code>code</code>, <code>redirect_uri</code>, <code>client_id</code>, <strong>and <code>code_verifier</code></strong>.</li>
+          <li>Okta hashes the verifier it received. If the hash equals the stored challenge, Okta issues the tokens. If not, it returns <code>invalid_grant</code>.</li>
+        </ol>
+      </section>
+      <section class="seq">
+        <div class="oneline"><b>1</b> Generate verifier + challenge <span class="arr">→</span> <b>2</b> GET <span class="mono">/v1/authorize</span> + S256, state, nonce <span class="arr">→</span> <b>3</b> Okta stores challenge with code <span class="arr">→</span> <b>4</b> Redirect <span class="mono">?code&amp;state</span> <span class="arr">→</span> <b>5</b> POST <span class="mono">/v1/token</span> + verifier <span class="arr">→</span> <b>6</b> Hash matches? tokens, else <span class="mono">invalid_grant</span></div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section class="replay">
+  <h2><span class="num">2</span> Replay attacks &amp; PKCE</h2>
+  <div class="replay-grid">
+    <div class="ri">
+      <div class="n">1</div>
+      <div>
+        <h3>The authorization code is single-use</h3>
+        <p>Once Okta accepts the code at the token endpoint, that code is <strong>burned</strong>. Even if an attacker later captures the <code>code_verifier</code> from the token request body, there is no second code to pair it with.</p>
+      </div>
+    </div>
+    <div class="ri">
+      <div class="n">2</div>
+      <div>
+        <h3>Bound to that specific code</h3>
+        <p>The verifier only has meaning against the challenge Okta stored for <strong>that specific code</strong>. A verifier from another login cannot redeem a different authorization code.</p>
+      </div>
+    </div>
+    <div class="ri">
+      <div class="n">3</div>
+      <div>
+        <h3>Caveat: MITM on the token request</h3>
+        <p>A man-in-the-middle on the token request itself could see the code and the verifier together. <strong>TLS</strong>, and keeping the verifier only in memory or sessionStorage — <strong>cleared immediately after use</strong> — mitigate this.</p>
+      </div>
+    </div>
+    <div class="ri">
+      <div class="n">4</div>
+      <div>
+        <h3>PKCE protects the code, not the tokens</h3>
+        <p>Token theft after issuance is a separate problem, solved by short-lived access tokens, refresh-token rotation, and sender-constrained tokens (e.g. <strong>DPoP</strong>).</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block hooks">
+  <h2><span class="num">3</span> Event Hook verification</h2>
+  <p class="kicker"><code>X-Okta-Verification-Challenge</code> — ownership check; not PKCE, and not an Inline Hook.</p>
+  <div class="body">
+    <div class="col">
+      <div class="problem">
+        <h3>The problem it solves</h3>
+        <p>Before Okta starts pushing events to your webhook URL, it has to prove that <strong>you control that endpoint</strong>. Otherwise anyone could point Okta’s event stream at someone else’s server.</p>
+      </div>
+      <section>
+        <h3>How it works</h3>
+        <ol class="flow">
+          <li>In Admin Console go to <strong>Workflow → Event Hooks</strong>, create a hook with your URL, then click <strong>Verify</strong>.</li>
+          <li>Okta sends a one-time <strong>GET</strong> to your URL with the header <code>X-Okta-Verification-Challenge</code>: <code>&lt;random value&gt;</code>.</li>
+          <li>Your endpoint must reply <code>200</code> with this JSON body, echoing the value back:<br>
+            <code style="white-space:normal">{ "verification": "&lt;the same random value&gt;" }</code>
+          </li>
+          <li>Okta marks the hook as <strong>Verified</strong>. From then on, events arrive as <strong>POST</strong> requests with a JSON <code>data.events[]</code> array.</li>
+        </ol>
+      </section>
+    </div>
+    <div class="col col-right">
+      <section>
+        <h3>Minimal Spring handler</h3>
+        <pre><span class="ann">@GetMapping</span>(<span class="str">"/okta/events"</span>)
+<span class="typ">Map</span>&lt;<span class="typ">String</span>,<span class="typ">String</span>&gt; <span class="fn">verify</span>(
+    <span class="ann">@RequestHeader</span>(<span class="str">"X-Okta-Verification-Challenge"</span>)
+    <span class="typ">String</span> c) {
+  <span class="kw">return</span> <span class="typ">Map</span>.of(<span class="str">"verification"</span>, c);
+}
+<span class="ann">@PostMapping</span>(<span class="str">"/okta/events"</span>)
+<span class="typ">ResponseEntity</span>&lt;<span class="typ">Void</span>&gt; <span class="fn">receive</span>(
+    <span class="ann">@RequestBody</span> <span class="typ">JsonNode</span> body) {
+  <span class="cm">// process body.get("data").get("events") ...</span>
+  <span class="kw">return</span> <span class="typ">ResponseEntity</span>.ok().build();
+}</pre>
+      </section>
+      <section class="notes">
+        <h3>Related points</h3>
+        <ul>
+          <li>The verification only proves ownership. It <strong>does not authenticate the later POSTs</strong>. Configure an authentication header on the hook (a custom header name and secret) and check it on every request.</li>
+          <li><strong>Event Hooks</strong> are asynchronous and fire-and-forget (e.g. user created or deactivated). <strong>Inline Hooks</strong> are synchronous — Okta waits for your answer (token claims, registration). Inline Hooks have <strong>no</strong> verification challenge.</li>
+          <li>If the hook is not verified, no events are delivered. Okta also stops sending to an endpoint that keeps failing.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section class="related">
+  <h2><span class="num">4</span> Related parameters — three protections, three attacks</h2>
+  <table class="params">
+    <thead>
+      <tr>
+        <th>Parameter</th>
+        <th>Protects</th>
+        <th>How</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>state</td>
+        <td>CSRF on the redirect</td>
+        <td>The client checks that the value echoed back is the same one it sent.</td>
+      </tr>
+      <tr>
+        <td>nonce</td>
+        <td>ID-token replay</td>
+        <td>Echoed inside the ID token as a claim; the client verifies it.</td>
+      </tr>
+      <tr>
+        <td>PKCE</td>
+        <td>Authorization-code exchange</td>
+        <td>The verifier posted to <code>/token</code> must hash to the stored challenge.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="contrast">
+  <h2><span class="num">5</span> Classroom contrast</h2>
+  <table class="contrast-t">
+    <thead>
+      <tr>
+        <th></th>
+        <th>PKCE</th>
+        <th>Verification challenge</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="rk">When</td>
+        <td>Every login</td>
+        <td>Once per hook setup</td>
+      </tr>
+      <tr>
+        <td class="rk">Direction</td>
+        <td>Client → Okta</td>
+        <td>Okta → your server</td>
+      </tr>
+      <tr>
+        <td class="rk">Proves</td>
+        <td>“I’m the same app that started this login.”</td>
+        <td>“I own this URL.”</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="foot"><strong>Okta IAM Training · EEWorx</strong><span>PKCE (RFC 7636) &nbsp;·&nbsp; X-Okta-Verification-Challenge &nbsp;·&nbsp; One-page classroom handout</span></div>
+</section>
+
+</div>
+</body>
+</html>
