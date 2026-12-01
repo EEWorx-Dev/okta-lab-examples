@@ -1,0 +1,408 @@
+%PDF-1.4
+% ASCII
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 8911 >>
+stream
+0.039 0.145 0.251 rg 0.00 779.89 595.28 62.00 re f
+BT 1.000 1.000 1.000 rg /F2 16.00 Tf 40.00 813.89 Td (Day 5 setup walkthrough) Tj ET
+BT 0.790 0.840 0.890 rg /F1 8.50 Tf 40.00 797.89 Td (Resource server + SPA  |  participant setup, claims amendment, troubleshooting) Tj ET
+BT 0.790 0.840 0.890 rg /F1 7.50 Tf 427.04 819.89 Td (Okta IAM Training  |  API & SDK Track) Tj ET
+BT 0.790 0.840 0.890 rg /F1 7.50 Tf 466.06 809.89 Td (Student-facing setup guide) Tj ET
+BT 0.790 0.840 0.890 rg /F1 7.50 Tf 437.03 799.89 Td (Elisha Ebenezer  |  December 2026) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 751.89 Td (Participant setup for Day 5 \(Authentication & OIDC Endpoints\). Use this before and during Labs 5.2-5.4. The core lab steps are in) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 739.89 Td (Day5-exercises.md and the README.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 725.89 Td (This is a student-facing guide. It does not replace the trainer demo, and it does not include trainer solutions.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 715.89 m 555.28 715.89 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 689.89 Td (1. Tools and repo) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 684.89 m 555.28 684.89 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 664.89 Td (Confirm:) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 598.89 515.28 60.00 re B
+0.039 0.145 0.251 rg 40.00 598.89 2.20 60.00 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 645.49 Td (java -version        # 17 or newer) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 635.89 Td (mvn -v               # 3.9 or newer) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 626.29 Td (node -v              # 18 or newer) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 616.69 Td (git --version) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 607.09 Td (jq --version         # used in Labs 5.2 / 5.3) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 580.89 Td (Update the lab checkout \(the folder that is actually a git repo -- often okta-lab-samples or this okta-lab-examples repo\):) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 534.09 515.28 40.80 re B
+0.039 0.145 0.251 rg 40.00 534.09 2.20 40.80 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 561.49 Td (git pull) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 551.89 Td (ls day05-resource-server day05-spa-client tools/pkce.sh tools/jwt-decode.sh \\) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 542.29 Td (   https-lab/participant/lab-tunnel.sh) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 516.09 Td (You want lab-code v1.7.3 or later \(method security on PERM_*, channel-specific mobile client\). Source okta-lab.env from Lab 0.3) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 504.09 Td (so PX, OKTA_DOMAIN, AS_ID, AUDIENCE, WEB_CLIENT_ID, and WEB_CLIENT_SECRET are set. Typical AUDIENCE is) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 492.09 Td (api://{px}-labs.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 478.09 Td (If Java, Maven, or Node is missing, install with Homebrew \(brew install openjdk@17 maven node\) or your package manager and) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 466.09 Td (confirm the versions again.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 456.09 m 555.28 456.09 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 430.09 Td (2. Shared-org rules) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 425.09 m 555.28 425.09 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 405.09 Td (In the shared training org:) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 40.00 386.69 254.50 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 43.20 392.09 Td (Do) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 294.50 386.69 260.78 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 297.70 392.09 Td (Do not) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 370.29 254.50 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 375.69 Td (Create scopes, claims, and access policies on your {px}-as) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 294.50 370.29 260.78 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 297.70 375.69 Td (Add them to the shared default authorization server) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 343.49 254.50 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 359.29 Td (Use your {px}-Lab Web App and Sam \(prefixed username\)) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 294.50 343.49 260.78 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 297.70 359.29 Td (Edit the trainer OIDC app, the Lab Orders SPA, or the Orders Mobile) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 297.70 348.89 Td (app) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 327.09 254.50 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 332.49 Td (Leave the "Test Auth" server and the Orders API server alone) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 294.50 327.09 260.78 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 297.70 332.49 Td (Point Lab 5.4 at default or at the trainer Orders issuer to "make it work") Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 300.29 254.50 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 316.09 Td (Use existing users \(Sam, plus the demo users below if you try the live) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 305.69 Td (SPA\)) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 294.50 300.29 260.78 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 297.70 316.09 Td (Create or activate extra users \(the org is at its active-user cap\)) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 282.29 Td (Never paste access tokens, refresh tokens, client secrets, private keys, or the class tunnel token into git, chat, or public sites.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 270.29 Td (Decode tokens locally with tools/jwt-decode.sh.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 260.29 m 555.28 260.29 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 234.29 Td (3. Live trainer hosts \(demo only\)) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 229.29 m 555.28 229.29 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 209.29 Td (The trainer stack is already up. You can click through it after the demo; you do not need it for Labs 5.2-5.4 \(those run against) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 197.29 Td (your {px}-as on localhost\).) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 40.00 178.89 231.30 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 43.20 184.29 Td (Host) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 271.30 178.89 283.98 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 274.50 184.29 Td (Role) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 152.09 231.30 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 167.89 Td (https://spa.okta-lab.eeworx.dev/) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 271.30 152.09 283.98 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 274.50 167.89 Td (Lab Orders SPA \(PKCE\). Redirect URI is exactly this URL, including the) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 274.50 157.49 Td (trailing slash.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 125.29 231.30 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 141.09 Td (https://api.okta-lab.eeworx.dev/) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 271.30 125.29 283.98 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 274.50 141.09 Td (Orders resource server. Audience api://orders. Issuer is the Orders API) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 274.50 130.69 Td (authorization server, not default.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 98.49 231.30 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 114.29 Td (https://oidc.okta-lab.eeworx.dev/) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 271.30 98.49 283.98 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 274.50 114.29 Td (Trainer web app on the default authorization server. A token from here is the) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 274.50 103.89 Td (wrong issuer / audience for the Orders API -- that 401 is the lesson.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 80.49 Td (Health checks: https://spa.okta-lab.eeworx.dev/healthz and https://api.okta-lab.eeworx.dev/healthz should return 200. GET) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 68.49 Td (https://api.okta-lab.eeworx.dev/api/orders without a token returns 401.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 54.49 Td (The Orders API authorization server \(trainer demo only\) uses audience api://orders. Your lab server stays {px}-as with audience) Tj ET
+0.835 0.867 0.902 RG 0.40 w 40.00 32.00 m 555.28 32.00 l S
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 40.00 22.00 Td (Okta IAM Training  |  Day 5 exercises pack  |  Do not paste tokens, secrets, or FRP_TOKEN into git or chat.) Tj ET
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 551.39 22.00 Td (1) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Length 10882 >>
+stream
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 787.89 Td (api://{px}-labs \(or whatever you set in Lab 1.2\).) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 777.89 m 555.28 777.89 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 751.89 Td (4. Demo users and groups) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 746.89 m 555.28 746.89 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 726.89 Td (These users are for the live trainer SPA and the authorization showcase. Group permissions live on Directory -> Groups ->) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 714.89 Td (Profile.) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 40.00 696.49 62.04 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 43.20 701.89 Td (Person) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 102.04 696.49 118.91 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 105.24 701.89 Td (Group) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 220.95 696.49 186.12 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 224.15 701.89 Td (permissions) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 407.07 696.49 148.21 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 410.27 701.89 Td (Web channel) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 680.09 62.04 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 685.49 Td (Elisha) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 102.04 680.09 118.91 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 105.24 685.49 Td (Customers) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 220.95 680.09 186.12 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 224.15 685.49 Td (orders:read) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 407.07 680.09 148.21 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 410.27 685.49 Td (GET only) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 663.69 62.04 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 669.09 Td (Parth) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 102.04 663.69 118.91 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 105.24 669.09 Td (Sales only \(not FC Admins\)) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 220.95 663.69 186.12 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 224.15 669.09 Td (orders:read, orders:create) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 407.07 663.69 148.21 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 410.27 669.09 Td (GET and POST; DELETE 403) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 647.29 62.04 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 652.69 Td (Abhi, Shwetha) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 102.04 647.29 118.91 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 105.24 652.69 Td (FC Admins) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 220.95 647.29 186.12 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 224.15 652.69 Td (orders:read, orders:create, orders:delete, admin) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 407.07 647.29 148.21 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 410.27 652.69 Td (GET, POST, and DELETE) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 630.89 62.04 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 636.29 Td (Vishal) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 102.04 630.89 118.91 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 105.24 636.29 Td (none of these groups) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 220.95 630.89 186.12 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 224.15 636.29 Td (no permissions claim) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 407.07 630.89 148.21 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 410.27 636.29 Td (GET /api/orders is 403) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 612.89 Td (Pooja is also in Customers; Govind is in Contractors \(orders:read\).) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 598.89 Td (Mobile channel \(?client=mobile on the SPA\): scp and permissions are capped to orders:read, even for an FC Admin. The groups) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 586.89 Td (claim is not capped. See Day5-authz-showcase.md.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 572.89 Td (If you sign in to the trainer SPA as yourself and you are not in one of the groups above, expect the same 403 as Vishal on GET) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 560.89 Td (/api/orders.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 550.89 m 555.28 550.89 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 524.89 Td (5. The Lab 5.4 amendment \(`PERM_*` vs `SCOPE_*`\)) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 519.89 m 555.28 519.89 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 499.89 Td (The printed Participant Lab Guide v1.6 says /api/orders requires SCOPE_orders:read. That was true in earlier code.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 485.89 Td (Current lab-code \(v1.7.3+\) maps:) Tj ET
+BT 0.039 0.145 0.251 rg /F2 9.00 Tf 40.00 471.89 Td (-) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 56.00 471.89 Td (scp / scope -> SCOPE_<name>) Tj ET
+BT 0.039 0.145 0.251 rg /F2 9.00 Tf 40.00 459.89 Td (-) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 56.00 459.89 Td (custom claim permissions -> PERM_<name>) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 444.89 Td (The filter chain on /api/orders/ still requires SCOPE_orders:read. The method mappings are) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 432.89 Td (@PreAuthorize\("hasAuthority\('PERM_orders:read'\)"\) \(or create / delete\). A token that has orders:read in scp but no permissions) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 420.89 Td (claim gets 403**, and the body looks like "insufficient scope" \(missing PERM_orders:read\).) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 406.89 Td (So in Lab 5.3, before you start 5.4, add an access-token claim named exactly permissions on your {px}-as \(value type) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 394.89 Td (Expression, Always, any scope\). A simple version that makes GET work for Sam:) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 367.29 515.28 21.60 re B
+0.039 0.145 0.251 rg 40.00 367.29 2.20 21.60 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 375.49 Td (user.profile.department == "Sales" ? Arrays.flatten\("orders:read"\) : {}) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 349.29 Td (Or, if you already have a {px}-Sales group:) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 312.09 515.28 31.20 re B
+0.039 0.145 0.251 rg 40.00 312.09 2.20 31.20 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 329.89 Td (user.isMemberOfGroupName\("{px}-Sales"\) ? Arrays.flatten\("orders:read", "orders:create"\) :) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 320.29 Td (Arrays.flatten\("orders:read"\)) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 294.09 Td (Token Preview again and confirm permissions is present. Then get a new Postman \(or curl\) token. The fix belongs on your) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 282.09 Td ({px}-as, not on the shared Orders API server.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 272.09 m 555.28 272.09 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 246.09 Td (6. How the labs fit together) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 241.09 m 555.28 241.09 l S
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 40.00 216.69 63.90 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 43.20 222.09 Td (Lab) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 103.90 216.69 224.33 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 107.10 222.09 Td (You use) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 328.23 216.69 227.05 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 331.43 222.09 Td (Outcome) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 189.89 63.90 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 205.69 Td (5.1 \(optional\)) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 103.90 189.89 224.33 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 107.10 205.69 Td (Classic /api/v1/authn, Sam, your {px}-Sales session rule) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 328.23 189.89 227.05 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 205.69 Td (A one-time sessionToken. Restore the session rule when you) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 195.29 Td (finish.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 163.09 63.90 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 178.89 Td (5.2 \(core\)) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 103.90 163.09 224.33 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 107.10 178.89 Td ({px}-Lab Web App, {px}-as, PKCE helper) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 328.23 163.09 227.05 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 178.89 Td (ID, access, and refresh tokens; introspect / revoke / refresh.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 168.49 Td (This access token has no orders:read and no permissions.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 136.29 63.90 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 152.09 Td (5.3 \(core\)) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 103.90 136.29 224.33 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 107.10 152.09 Td (Same app and server; add scope, department, permissions,) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 107.10 141.69 Td (and a dedicated access policy) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 328.23 136.29 227.05 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 152.09 Td (A new token with scp containing orders:read and a) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 141.69 Td (permissions claim.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 109.49 63.90 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 125.29 Td (5.4 \(core\)) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 103.90 109.49 224.33 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 107.10 125.29 Td (day05-resource-server on http://localhost:8081) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 328.23 109.49 227.05 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 125.29 Td (200 with the 5.3 token; 403 without PERM_orders:read; 401) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 331.43 114.89 Td (with an ID token, no token, or a neighbour's issuer.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 91.49 Td (Students do not need to run day05-spa-client for the core labs. The live SPA is the in-class demo.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 81.49 m 555.28 81.49 l S
+0.835 0.867 0.902 RG 0.40 w 40.00 32.00 m 555.28 32.00 l S
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 40.00 22.00 Td (Okta IAM Training  |  Day 5 exercises pack  |  Do not paste tokens, secrets, or FRP_TOKEN into git or chat.) Tj ET
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 551.39 22.00 Td (2) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Length 10900 >>
+stream
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 781.89 Td (7. Optional HTTPS tunnel) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 776.89 m 555.28 776.89 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 756.89 Td (Core labs work on http://localhost:8081 and Postman's callback. The tunnel is optional in Lab 5.4 step 3.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 742.89 Td (Ask the trainer for the class FRP_TOKEN privately. Do not put it in slides, git, or chat.) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 657.69 515.28 79.20 re B
+0.039 0.145 0.251 rg 40.00 657.69 2.20 79.20 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 723.49 Td (export PX=jd          # your prefix, no dash; 1-12 letters or digits; not "frp") Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 713.89 Td (export FRP_TOKEN      # set this from the value the trainer gives you; do not commit it) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 704.29 Td (# export LAB_DOMAIN=okta-lab.eeworx.dev   # default; usually omit) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 694.69 Td ( ) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 685.09 Td (cd /path/to/okta-lab-examples   # or okta-lab-samples / lab-code, depending on the checkout) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 675.49 Td (./https-lab/participant/lab-tunnel.sh --urls     # print your Okta values) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 665.89 Td (./https-lab/participant/lab-tunnel.sh api        # only the API, local port 8081) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 639.69 Td (lab-tunnel.sh is bash 3.2 compatible \(macOS\). It downloads frpc 0.72.0 to ~/.okta-lab/bin with a pinned checksum.) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 625.69 Td (In the API terminal you already have OKTA_ISSUER / OKTA_AUDIENCE and mvn spring-boot:run on 8081. Then:) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 588.49 515.28 31.20 re B
+0.039 0.145 0.251 rg 40.00 588.49 2.20 31.20 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 606.29 Td (curl -s -w " [%{http_code}]\\n" -H "Authorization: Bearer $AT_ORDERS" \\) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 596.69 Td (  https://$PX-api.okta-lab.eeworx.dev/api/orders) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 570.49 Td (If you also run the SPA later:) Tj ET
+BT 0.039 0.145 0.251 rg /F2 9.00 Tf 40.00 556.49 Td (-) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 56.00 556.49 Td (Your URL is https://{px}-spa.okta-lab.eeworx.dev/) Tj ET
+BT 0.039 0.145 0.251 rg /F2 9.00 Tf 40.00 544.49 Td (-) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 56.00 544.49 Td (You must add that exact redirect URI \(and a Trusted Origin\) on your own SPA app, and set CORS_ALLOWED_ORIGINS on) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 56.00 532.49 Td (the API. This is not in the core student labs.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 521.49 m 555.28 521.49 l S
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 495.49 Td (8. Common failures and fixes) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 490.49 m 555.28 490.49 l S
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 40.00 466.09 243.44 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 43.20 471.49 Td (Symptom) Tj ET
+0.039 0.145 0.251 rg 0.835 0.867 0.902 RG 0.30 w 283.44 466.09 271.84 16.40 re B
+BT 1.000 1.000 1.000 rg /F2 8.00 Tf 286.64 471.49 Td (Fix) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 439.29 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 455.09 Td (GET /api/orders is 403, body insufficient_scope, missing) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 444.69 Td (PERM_orders:read) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 439.29 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 455.09 Td (Token has no permissions claim. Add the claim on your {px}-as \(section 5\),) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 444.69 Td (Token Preview, get a new token.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 391.69 243.44 47.60 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 428.29 Td (401 iss / aud not valid) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 391.69 271.84 47.60 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 428.29 Td (OKTA_ISSUER or OKTA_AUDIENCE does not match the server that) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 417.89 Td (minted the token. You use $OKTA_DOMAIN/oauth2/$AS_ID and) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 407.49 Td (api://{px}-labs. The trainer demo API uses the Orders issuer and) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 397.09 Td (api://orders.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 375.29 243.44 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 380.69 Td (401 with a token from oidc.okta-lab.eeworx.dev) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 375.29 271.84 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 380.69 Td (Expected: that app uses default, not Orders / {px}-as.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 358.89 243.44 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 364.29 Td (Spring fails to start, "issuer must be https") Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 358.89 271.84 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 364.29 Td (OKTA_DOMAIN was set without https://, or a typo.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 321.69 243.44 37.20 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 347.89 Td (Bean / OAuth2 autoconfig errors on Boot 4) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 321.69 271.84 37.20 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 347.89 Td (Both spring-boot-starter-oauth2-resource-server and) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 337.49 Td (spring-boot-starter-oauth2-client must stay in pom.xml \(already there\).) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 327.09 Td (Java 17+ and Maven 3.9+.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 305.29 243.44 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 310.69 Td (Port 8080 already in use) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 305.29 271.84 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 310.69 Td (The API is 8081. 8080 is the Day 1 web app.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 278.49 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 294.29 Td (/api/orders/verified or /introspect/orders is 401 "introspection not) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 283.89 Td (configured") Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 278.49 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 294.29 Td (INTROSPECT_CLIENT_ID / INTROSPECT_CLIENT_SECRET are not) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 283.89 Td (set. Student laptops do not need this for core 5.4.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 251.69 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 267.49 Td (Authorize fails with no_matching_policy / access_denied) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 251.69 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 267.49 Td (Wrong client on the policy, or the new policy is below a catch-all, or a) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 257.09 Td (mobile client requested a scope outside its allowlist.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 224.89 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 240.69 Td (Refresh works once, then invalid_grant) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 224.89 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 240.69 Td (For a public client, rotation is on: the old refresh token is dead. Use the) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 230.29 Td (new one. After revoke, this error is expected.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 198.09 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 213.89 Td (SPA stays on "Not signed in" after redirect) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 198.09 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 213.89 Td (Redirect URI must be exactly https://spa.okta-lab.eeworx.dev/ \(trailing) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 203.49 Td (slash\). Try a private window, or hit the Switch channel link.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 181.69 243.44 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 187.09 Td (Consent screen) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 181.69 271.84 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 187.09 Td (Expected the first time offline_access is requested.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 154.89 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 170.69 Td (Browser "not connected" page on {px}-api.okta-lab...) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 154.89 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 170.69 Td (lab-tunnel.sh api is not running, or the API is not on 8081, or PX does not) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 160.29 Td (match the hostname.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 138.49 243.44 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 143.89 Td (frpc: token in login doesn't match) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 138.49 271.84 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 143.89 Td (Wrong or old FRP_TOKEN. Get a fresh value from the trainer.) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 40.00 111.69 243.44 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 127.49 Td (x509: certificate signed by unknown authority on the tunnel) Tj ET
+0.965 0.973 0.984 rg 0.835 0.867 0.902 RG 0.30 w 283.44 111.69 271.84 26.80 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 127.49 Td (Corporate TLS inspection. Set FRP_CA_FILE to the proxy CA, or skip the) Tj ET
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 117.09 Td (tunnel and stay on localhost.) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 40.00 95.29 243.44 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 43.20 100.69 Td (Guide says "trial org: default" for 5.3 / 5.4) Tj ET
+1.000 1.000 1.000 rg 0.835 0.867 0.902 RG 0.30 w 283.44 95.29 271.84 16.40 re B
+BT 0.082 0.125 0.169 rg /F1 8.00 Tf 286.64 100.69 Td (In this shared org you must use {px}-as, never default.) Tj ET
+0.835 0.867 0.902 RG 0.50 w 40.00 81.29 m 555.28 81.29 l S
+0.835 0.867 0.902 RG 0.40 w 40.00 32.00 m 555.28 32.00 l S
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 40.00 22.00 Td (Okta IAM Training  |  Day 5 exercises pack  |  Do not paste tokens, secrets, or FRP_TOKEN into git or chat.) Tj ET
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 551.39 22.00 Td (3) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Length 2010 >>
+stream
+BT 0.039 0.145 0.251 rg /F2 12.00 Tf 40.00 781.89 Td (9. Optional local API \(only if you are not using the shared demo hosts\)) Tj ET
+0.039 0.145 0.251 RG 0.80 w 40.00 776.89 m 555.28 776.89 l S
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 756.89 Td (Core Lab 5.4 already runs the API locally against your issuer. You only need this if you also want to point a local API at the) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 744.89 Td (trainer Orders server, and only if the trainer has asked you to.) Tj ET
+0.945 0.957 0.973 rg 0.039 0.145 0.251 RG 0.60 w 40.00 659.69 515.28 79.20 re B
+0.039 0.145 0.251 rg 40.00 659.69 2.20 79.20 re f
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 725.49 Td (cd day05-resource-server) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 715.89 Td (export OKTA_ISSUER=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 706.29 Td (export OKTA_AUDIENCE=api://orders) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 696.69 Td (export CORS_ALLOWED_ORIGINS=https://spa.okta-lab.eeworx.dev) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 687.09 Td (# INTROSPECT_CLIENT_ID / INTROSPECT_CLIENT_SECRET are needed only for /verified and /introspect.) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 677.49 Td (# Do not put them in git or in chat. Without them, /api/orders still works.) Tj ET
+BT 0.082 0.125 0.169 rg /F3 7.40 Tf 48.00 667.89 Td (mvn spring-boot:run) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 641.69 Td (The live SPA redirect is only https://spa.okta-lab.eeworx.dev/. A localhost SPA would need a new redirect URI in Okta -- do not) Tj ET
+BT 0.082 0.125 0.169 rg /F1 9.00 Tf 40.00 629.69 Td (add one on the trainer SPA app.) Tj ET
+0.835 0.867 0.902 RG 0.40 w 40.00 32.00 m 555.28 32.00 l S
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 40.00 22.00 Td (Okta IAM Training  |  Day 5 exercises pack  |  Do not paste tokens, secrets, or FRP_TOKEN into git or chat.) Tj ET
+BT 0.350 0.400 0.450 rg /F1 7.00 Tf 551.39 22.00 Td (4) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 4 0 R >>
+endobj
+9 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 5 0 R >>
+endobj
+10 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 6 0 R >>
+endobj
+11 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 7 0 R >>
+endobj
+12 0 obj
+<< /Type /Pages /Kids [8 0 R 9 0 R 10 0 R 11 0 R] /Count 4 >>
+endobj
+13 0 obj
+<< /Type /Catalog /Pages 12 0 R >>
+endobj
+14 0 obj
+<< /Title (Day 5 setup walkthrough) /Author (Elisha Ebenezer) /Creator (Day 5 exercises pack) /Producer (md_to_pdf) >>
+endobj
+xref
+0 15
+0000000000 65535 f 
+0000000017 00000 n 
+0000000114 00000 n 
+0000000216 00000 n 
+0000000311 00000 n 
+0000009273 00000 n 
+0000020207 00000 n 
+0000031159 00000 n 
+0000033220 00000 n 
+0000033373 00000 n 
+0000033526 00000 n 
+0000033680 00000 n 
+0000033834 00000 n 
+0000033912 00000 n 
+0000033963 00000 n 
+trailer << /Size 15 /Root 13 0 R /Info 14 0 R >>
+startxref
+34098
+%%EOF
