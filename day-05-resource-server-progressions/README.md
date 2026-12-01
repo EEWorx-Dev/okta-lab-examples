@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 02**.
+> This README grows with the code. At this commit it covers **Steps 01 to 03**.
 
 ## How to follow along
 
@@ -42,6 +42,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 |---|---|---|---|---|
 | [01](#step-01-plain-spring-boot-orders-api) | A plain REST API with no security | `pom.xml`, `OrdersController`, `OrderStore`, `Order`, `application.properties` | `curl -i localhost:8081/api/orders` | `200` for everyone, even `DELETE` |
 | [02](#step-02-add-spring-security) | What the security starter does by default, then your own `SecurityFilterChain` | `pom.xml`, `SecurityConfig` (new), `OrdersApiTest` | `curl -i localhost:8081/api/orders` | `401` (`WWW-Authenticate: Basic`); `/healthz` still `200` |
+| [03](#step-03-okta-resource-server-jwt-validation) | Validate Okta access tokens locally: signature, `iss`, `aud`, `exp` | `pom.xml`, `application.properties`, `SecurityConfig`, `OrdersApiTest` | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders` | `200` with a token for `api://orders`; `401 invalid_token` otherwise |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -110,6 +111,61 @@ curl -i -u user:<password-from-log> localhost:8081/api/orders   # 200
 
 **Test:** `OrdersApiTest` uses a fixed test user (`spring.security.user.*`) and the `httpBasic()` post-processor from
 `spring-security-test`: no credentials or a wrong password is `401`, the right one is `200`, and `createdBy` is now the login name.
+
+## Step 03: Okta resource server (JWT validation)
+
+**Goal:** accept only access tokens that **your** Okta authorization server issued **for this API**.
+
+**Dependencies:** `spring-boot-starter-oauth2-resource-server`, `spring-boot-starter-oauth2-client` and
+`okta-spring-boot-starter` 3.1.0. On Spring Boot 4 you need both Spring OAuth2 starters, because the Okta starter
+references both auto-configuration modules.
+
+**Configuration** (`application.properties`), with environment variables and no secrets:
+
+```properties
+okta.oauth2.issuer=${ORDERS_ISSUER:${OKTA_ISSUER:https://{yourOktaDomain}/oauth2/default}}
+okta.oauth2.audience=${ORDERS_AUDIENCE:${OKTA_AUDIENCE:api://default}}
+```
+
+```bash
+export ORDERS_ISSUER=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}
+export ORDERS_AUDIENCE=api://orders
+```
+
+**Security chain:** `httpBasic()` is replaced by `oauth2ResourceServer(o -> o.jwt(withDefaults()))`, and all of `/api/**`
+needs a valid token. The Okta starter builds the `JwtDecoder`, and for every request it checks:
+
+| Check | Fails with |
+|---|---|
+| Signature, against the keys at `{issuer}/v1/keys` (cached) | `401 invalid_token` |
+| `iss` equals `okta.oauth2.issuer` exactly | `401 invalid_token` |
+| `aud` contains `okta.oauth2.audience` | `401 invalid_token` ("The aud claim is not valid") |
+| `exp` / `nbf`, with 60 seconds of clock skew | `401 invalid_token` ("Jwt expired at …") |
+
+Nothing here calls Okta per request. That's fast, but it also means a **revoked** token keeps working until it
+expires (Step 10 shows introspection, which closes that gap).
+
+Things to notice:
+
+- The generated `user` password is gone. Once a `JwtDecoder` exists, Boot stops creating the in-memory user.
+- At startup the app reads `{issuer}/.well-known/openid-configuration`. A wrong issuer stops the app with a `404`
+  from Okta, so set `ORDERS_ISSUER` before `mvn spring-boot:run`.
+- Spring Security 7 adds `resource_metadata="…/.well-known/oauth-protected-resource"` to the `WWW-Authenticate` header (RFC 9728).
+- `createdBy` is now the token's `sub`, which is the user's Okta login on a custom authorization server.
+
+**Get a token to try it:** sign in to the Day 5 SPA and copy the access token from the token panel, or use the
+Okta CLI or Postman with your SPA client (Authorization Code + PKCE).
+
+```bash
+curl -i localhost:8081/api/orders                                       # 401, WWW-Authenticate: Bearer
+curl -i -H "Authorization: Bearer abc" localhost:8081/api/orders        # 401 invalid_token, Malformed token
+curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders     # 200
+```
+
+Try an ID token instead of the access token, or a token from another authorization server: `401`, because `aud` or `iss` doesn't match.
+
+**Test:** the Okta `JwtDecoder` is replaced with a `@MockitoBean`, and `jwt()` supplies the token, so no test calls Okta.
+The tests cover no token (`401 Bearer`), a rejected token (`401 invalid_token`), and a valid token (`200`, with `createdBy` set to `sub`).
 
 ## Okta settings these steps expect
 

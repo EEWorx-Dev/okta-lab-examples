@@ -27,6 +27,23 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
     </dependency>
+    <!-- Step 03: OAuth 2.0 resource server with Okta.
+         The Okta starter reads okta.oauth2.issuer / okta.oauth2.audience and builds a JwtDecoder that checks
+         signature (JWKS), iss, aud and exp. On Spring Boot 4.x add BOTH Spring OAuth2 starters (client +
+         resource-server): Boot 4 split its auto-configuration into modules and the Okta starter references both. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-client</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.okta.spring</groupId>
+      <artifactId>okta-spring-boot-starter</artifactId>
+      <version>3.1.0</version>
+    </dependency>
     <!-- Tests: MockMvc (Boot 4 moved it into its own test starter) -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
