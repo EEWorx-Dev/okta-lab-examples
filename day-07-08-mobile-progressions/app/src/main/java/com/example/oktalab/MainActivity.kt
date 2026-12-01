@@ -3,11 +3,15 @@ package com.example.oktalab
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
+import androidx.biometric.BiometricManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.oktalab.api.OrdersApiClient
+import com.example.oktalab.auth.BiometricPolicy
 import com.example.oktalab.auth.TokenClaims
 import com.example.oktalab.config.LabConfig
+import com.okta.authfoundation.BiometricAuthenticationException
+import com.okta.authfoundation.BiometricExceptionDetails
 import com.okta.authfoundation.client.TokenInfo
 import com.okta.authfoundation.credential.RevokeTokenType
 import com.okta.authfoundation.credential.kmp.Credential
@@ -20,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
  * Step 18: one screen that reads and checks the configuration.
  * Step 19: browser sign-in (Authorization Code + PKCE in a Custom Tab), claims, and a basic sign-out.
  * Step 20: call the Day 5 orders API with the access token.
+ * Step 21: biometric unlock of the stored tokens, with cancel / lockout / changed-biometrics handling.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
@@ -47,11 +52,42 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.claims).setOnClickListener { withCredential { showClaims(it) } }
         findViewById<Button>(R.id.whoami).setOnClickListener { lifecycleScope.launch { show("/whoami\n" + ordersApi.whoami().describe()) } }
         findViewById<Button>(R.id.orders).setOnClickListener { lifecycleScope.launch { show("/api/orders\n" + ordersApi.listOrders().describe()) } }
+        findViewById<Button>(R.id.unlock).setOnClickListener { unlock() }
+        findViewById<Button>(R.id.resetLocal).setOnClickListener { resetLocalTokens() }
         findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
 
+        unlock() // reading the stored credential shows the biometric prompt when requireBiometric=true
+    }
+
+    // Step 21: read the stored credential; with requireBiometric=true this is where the prompt appears.
+    private fun unlock() {
         lifecycleScope.launch {
-            val stored = LabApplication.credentials.getDefault().getOrNull()
-            show(if (stored == null) "Signed out.\n\n${config.summary()}" else "Signed in (stored credential). Scopes: ${stored.scope()}")
+            val gate = if (BuildConfig.REQUIRE_BIOMETRIC) {
+                val readiness = BiometricPolicy.readiness(
+                    BiometricManager.from(this@MainActivity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                )
+                "Biometric gate ON (${BiometricPolicy.describeTimeout(BuildConfig.BIOMETRIC_TIMEOUT_SECONDS)}). ${readiness.message}\n"
+            } else "Biometric gate OFF (requireBiometric=false).\n"
+            LabApplication.credentials.getDefault().fold(
+                onSuccess = { stored ->
+                    show(gate + if (stored == null) "Signed out.\n\n${config.summary()}" else "Unlocked. Signed in, scopes: ${stored.scope()}")
+                },
+                onFailure = { error -> show(gate + BiometricPolicy.classify(error, biometricErrorCode(error)).advice) }
+            )
+        }
+    }
+
+    private fun biometricErrorCode(error: Throwable): Int? =
+        generateSequence(error) { it.cause }.filterIsInstance<BiometricAuthenticationException>().firstOrNull()
+            ?.let { (it.biometricExceptionDetails as? BiometricExceptionDetails.OnAuthenticationError)?.errorCode }
+
+    /** After the biometric set changes the tokens can't be decrypted: remove them locally (Okta still has the session). */
+    private fun resetLocalTokens() {
+        lifecycleScope.launch {
+            val ids = LabApplication.storage.allIds().getOrDefault(emptyList())
+            ids.forEach { LabApplication.storage.remove(it) }
+            LabApplication.credentials.setDefault(null)
+            show("Removed ${ids.size} stored credential(s) from this device. Sign in again.")
         }
     }
 
