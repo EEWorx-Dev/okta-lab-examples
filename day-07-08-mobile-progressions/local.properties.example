@@ -22,3 +22,8 @@ biometricTimeoutSeconds=0
 # orders:read device_sso), and set the client ID of a second native app ({px}-Lab Mobile 2).
 sso2ClientId={MOBILE2_CLIENT_ID}
 audience=api://orders
+
+# Step 24 (Lab 8.2): Direct Authentication app ({px}-Lab Direct Auth) on the ORG authorization server.
+# directAuthBaseUrl defaults to https://{yourOktaDomain}/oauth2 (derived from issuer).
+directAuthClientId={DA_CLIENT_ID}
+#directAuthBaseUrl=https://{yourOktaDomain}/oauth2
