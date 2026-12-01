@@ -13,38 +13,45 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 
+import static org.springframework.security.authorization.AuthorityAuthorizationManager.hasAuthority;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 /**
- * Step 04: scope-based URL rules. Okta puts the granted scopes in the access token's "scp" claim, and Spring turns
- * each one into an authority named SCOPE_<scope>, e.g. SCOPE_orders:read.
+ * Step 05: scopes AND permissions. A call is allowed only when the client app was granted the scope (SCOPE_*)
+ * and the signed-in user holds the permission (PERM_*, from the custom "permissions" claim). See OktaAuthorities.
  *
- * Step 03: the API is now an OAuth 2.0 resource server. Callers send {@code Authorization: Bearer <access token>}
- * from Okta; the token is validated locally (signature from the issuer's JWKS, iss, aud, exp), with no call to Okta
- * per request. HTTP Basic is gone.
+ * Step 04: scope-based URL rules (SCOPE_<scope> from the "scp" claim).
+ * Step 03: OAuth 2.0 resource server; tokens validated locally (JWKS signature, iss, aud, exp).
  */
 @Configuration
 public class SecurityConfig {
+
+    /** The client must have the scope AND the user must have the permission. */
+    static AuthorizationManager<RequestAuthorizationContext> scopeAndPermission(String scope, String permission) {
+        return AuthorizationManagers.allOf(hasAuthority("SCOPE_" + scope), hasAuthority("PERM_" + permission));
+    }
 
     @Bean
     SecurityFilterChain api(HttpSecurity http) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/healthz").permitAll()
-                // Step 04: what the CLIENT APP was allowed to ask for (scopes), checked per HTTP method
-                .requestMatchers(HttpMethod.GET, "/api/orders/**").hasAuthority("SCOPE_orders:read")
-                .requestMatchers(HttpMethod.POST, "/api/orders/**").hasAuthority("SCOPE_orders:create")
-                .requestMatchers(HttpMethod.DELETE, "/api/orders/**").hasAuthority("SCOPE_orders:delete")
-                .requestMatchers("/api/**").authenticated()   // any valid token from OUR issuer for OUR audience
+                .requestMatchers(HttpMethod.GET, "/api/orders/**").access(scopeAndPermission("orders:read", "orders:read"))
+                .requestMatchers(HttpMethod.POST, "/api/orders/**").access(scopeAndPermission("orders:create", "orders:create"))
+                .requestMatchers(HttpMethod.DELETE, "/api/orders/**").access(scopeAndPermission("orders:delete", "orders:delete"))
+                .requestMatchers("/api/**").authenticated()
                 .anyRequest().authenticated())
-            // uses the JwtDecoder bean below (issuer + audience from application.properties)
-            .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
+            // Step 05: our own claim -> authority mapping instead of the default (scopes only)
+            .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(OktaAuthorities.jwtConverter())))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf(csrf -> csrf.disable());
         return http.build();

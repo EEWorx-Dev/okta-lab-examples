@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 04**.
+> This README grows with the code. At this commit it covers **Steps 01 to 05**.
 
 ## How to follow along
 
@@ -44,6 +44,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [02](#step-02-add-spring-security) | What the security starter does by default, then your own `SecurityFilterChain` | `pom.xml`, `SecurityConfig` (new), `OrdersApiTest` | `curl -i localhost:8081/api/orders` | `401` (`WWW-Authenticate: Basic`); `/healthz` still `200` |
 | [03](#step-03-okta-resource-server-jwt-validation) | Validate Okta access tokens locally: signature, `iss`, `aud`, `exp` | `pom.xml`, `application.properties`, `SecurityConfig`, `OrdersApiTest` | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders` | `200` with a token for `api://orders`; `401 invalid_token` otherwise |
 | [04](#step-04-scope-based-url-authorization) | `SCOPE_*` authorities and per-method URL rules | `SecurityConfig`, `OrdersApiTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/orders/A-1001` | `403 insufficient_scope` unless the token has `orders:delete` |
+| [05](#step-05-map-groups-and-permissions-to-authorities) | A custom `JwtAuthenticationConverter`: `groups` to `ROLE_*`, `permissions` to `PERM_*` | `OktaAuthorities` (new), `SecurityConfig`, `DemoUsers` (test), `OktaAuthoritiesTest` (new), `OrdersApiTest` | `DELETE /api/orders/A-1001` as Elisha, then as Abhi | Elisha `403` (even with `orders:delete` in `scp`); Abhi `204` |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -198,6 +199,59 @@ curl -i -X DELETE -H "Authorization: Bearer $READ_TOKEN" localhost:8081/api/orde
 
 **Test:** a small `token(String... scopes)` helper builds Okta-style tokens with a `scp` array. The tests show that
 `orders:read` can only read, and that each HTTP method needs its own scope.
+
+## Step 05: Map groups and permissions to authorities
+
+**Goal:** decide per **user**, not just per client. Step 04 showed that scopes come from the client.
+The user's rights come from their Okta groups.
+
+**Okta side** (once per org; see the table at the end):
+
+- Each group has a string-array profile attribute `permissions`.
+- The authorization server has two **access token** claims: `groups` (a groups filter) and `permissions` (an expression that
+  flattens the `permissions` attribute of the user's groups).
+
+| Group | `permissions` |
+|---|---|
+| Customers | `orders:read` |
+| Sales | `orders:read`, `orders:create` |
+| FC Admins | `orders:read`, `orders:create`, `orders:delete`, `admin` |
+
+**App side:** `OktaAuthorities.jwtConverter()` replaces the default converter, which only maps scopes:
+
+| Claim | Example | Authorities |
+|---|---|---|
+| `scp` (or `scope`) | `["openid","orders:read"]` | `SCOPE_openid`, `SCOPE_orders:read` |
+| `permissions` | `["orders:read","admin"]` | `PERM_orders:read`, `PERM_admin` |
+| `groups` | `["Everyone","FC Admins"]` | `ROLE_EVERYONE`, `ROLE_FC_ADMINS` (upper case, non-alphanumerics become `_`) |
+
+Spring Security 7 also adds `FACTOR_BEARER` to every bearer-token login. It records *how* the caller authenticated.
+
+The URL rules now need **both** the scope and the permission:
+
+```java
+static AuthorizationManager<RequestAuthorizationContext> scopeAndPermission(String scope, String permission) {
+    return AuthorizationManagers.allOf(hasAuthority("SCOPE_" + scope), hasAuthority("PERM_" + permission));
+}
+.requestMatchers(HttpMethod.DELETE, "/api/orders/**").access(scopeAndPermission("orders:delete", "orders:delete"))
+.oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(OktaAuthorities.jwtConverter())))
+```
+
+**Result**, with every orders scope requested:
+
+| User (group) | GET | POST | DELETE |
+|---|---|---|---|
+| Elisha (Customers) | 200 | 403 | 403 |
+| Parth (Sales) | 200 | 201 | 403 |
+| Abhi / Shwetha (FC Admins) | 200 | 201 | 204 |
+| Vishal (no orders group) | 403 | 403 | 403 |
+
+**Try it:** sign in to the SPA as Elisha with `orders:delete` in the Scopes box. The token *has* `orders:delete` in `scp`,
+but `DELETE` is still `403` because `permissions` doesn't include it.
+
+**Tests:** `OktaAuthoritiesTest` is a plain unit test of the mapping. The test helper `DemoUsers` builds tokens for the demo
+users and runs them through the **real** converter (`jwt().authorities(OktaAuthorities.jwtConverter()…)`), so the tests check
+the same mapping production uses. `OrdersApiTest` checks the table above, plus "has the permission but not the scope" giving `403`.
 
 ## Okta settings these steps expect
 
