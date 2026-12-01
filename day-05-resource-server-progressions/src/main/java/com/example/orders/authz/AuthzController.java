@@ -2,8 +2,12 @@ package com.example.orders.authz;
 
 import jakarta.annotation.security.RolesAllowed;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.security.access.annotation.Secured;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PostAuthorize;
+import org.springframework.security.access.prepost.PostFilter;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -11,8 +15,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
+ * Step 08: ownership and data filtering: @orderGuard bean in @PreAuthorize, @PostAuthorize, @PostFilter.
  * Step 07: custom meta-annotations, @RequiresPermission("...") and @IsOrdersAdmin.
  * Step 06: every method-security style side by side. Each endpoint returns 200 with the rule it checked,
  * or 403 insufficient_scope when the caller's authorities don't satisfy it.
@@ -22,6 +28,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/authz")
 public class AuthzController {
+
+    private final OrderGuard guard;
+
+    public AuthzController(OrderGuard guard) {
+        this.guard = guard;
+    }
 
     static Map<String, Object> ok(String rule, Authentication auth) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -100,5 +112,28 @@ public class AuthzController {
     @IsOrdersAdmin
     public Map<String, Object> admin(Authentication auth) {
         return ok("@IsOrdersAdmin", auth);
+    }
+
+    /** 11. A bean in the rule: the owner, or an admin. Runs BEFORE the method, using the #id argument. */
+    @GetMapping("/orders/{id}")
+    @PreAuthorize("@orderGuard.canView(authentication, #id)")
+    public DemoOrder order(@PathVariable String id) {
+        return guard.find(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no order " + id));
+    }
+
+    /** 12. @PostAuthorize: the method runs first, then the rule looks at what it returned (returnObject). */
+    @GetMapping("/orders/{id}/post")
+    @PreAuthorize("hasAuthority('PERM_orders:read')")
+    @PostAuthorize("returnObject.owner().equalsIgnoreCase(authentication.name) or hasAuthority('PERM_admin')")
+    public DemoOrder orderPostAuthorize(@PathVariable String id) {
+        return guard.find(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no order " + id));
+    }
+
+    /** 13. @PostFilter: everyone gets 200, but only the rows the rule allows (filterObject = one element). */
+    @GetMapping("/orders")
+    @PreAuthorize("hasAuthority('PERM_orders:read')")
+    @PostFilter("filterObject.owner().equalsIgnoreCase(authentication.name) or hasAuthority('PERM_admin')")
+    public List<DemoOrder> myOrders() {
+        return guard.all();
     }
 }
