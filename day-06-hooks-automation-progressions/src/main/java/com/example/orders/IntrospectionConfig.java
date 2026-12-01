@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -31,6 +32,7 @@ import org.springframework.security.web.SecurityFilterChain;
  * </pre>
  */
 @Configuration
+@ConditionalOnWebApplication   // Step 16: ops commands (--app.mode=...) run without a web server
 public class IntrospectionConfig {
 
     @Bean

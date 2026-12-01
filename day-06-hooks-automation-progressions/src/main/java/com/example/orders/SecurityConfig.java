@@ -3,6 +3,7 @@ package com.example.orders;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -30,6 +31,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * Step 04: scope-based URL rules. Step 03: OAuth 2.0 resource server (JWKS signature, iss, aud, exp).
  */
 @Configuration
+@ConditionalOnWebApplication   // Step 16: ops commands (--app.mode=...) run without a web server
 @EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
 public class SecurityConfig {
 
