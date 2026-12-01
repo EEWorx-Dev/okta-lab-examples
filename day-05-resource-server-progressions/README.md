@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 08**.
+> This README grows with the code. At this commit it covers **Steps 01 to 09**.
 
 ## How to follow along
 
@@ -48,6 +48,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [06](#step-06-method-security-preauthorize-secured-rolesallowed) | `@EnableMethodSecurity`, `@PreAuthorize` (`hasAuthority`, `hasAnyAuthority`, `and`/`or`, `hasAnyRole`), `@Secured`, `@RolesAllowed` | `SecurityConfig`, `OrdersController`, `authz/AuthzController` (new), `AuthzVariantsTest` (new) | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/role` | Parth/Abhi `200`, Elisha `403` |
 | [07](#step-07-custom-meta-annotations) | Your own annotations: `@RequiresPermission("orders:delete")` (templated) and `@IsOrdersAdmin` | `authz/RequiresPermission`, `authz/IsOrdersAdmin`, `authz/AuthzConfig` (new), `authz/AuthzController`, `AuthzVariantsTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders/A-1001` | Abhi `200`, Parth `403` |
 | [08](#step-08-ownership-and-data-filtering) | Ownership rules with a bean (`@orderGuard`), `@PostAuthorize`, `@PostFilter` | `authz/OrderGuard`, `authz/DemoOrder` (new), `authz/AuthzController`, `OwnershipTest` (new) | `curl -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders` | Elisha sees only `A-1001`, Parth only `A-2001`, Abhi all 4 |
+| [09](#step-09-cors-for-the-spa-and-whoami) | CORS for a browser SPA (`CORS_ALLOWED_ORIGINS`) and a `/whoami` debug endpoint | `SecurityConfig`, `application.properties`, `WhoAmIController` (new), `CorsAndWhoAmITest` (new) | `curl -i -X OPTIONS -H 'Origin: http://localhost:8085' -H 'Access-Control-Request-Method: GET' localhost:8081/api/orders` | `200` with `Access-Control-Allow-Origin` for a listed origin; `403` for others |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -376,6 +377,48 @@ Things to notice:
 - `#id` works because Spring Boot compiles with `-parameters`.
 
 **Test:** `OwnershipTest` covers the table above.
+
+## Step 09: CORS for the SPA, and `/whoami`
+
+**Goal:** let the Day 5 SPA, which runs on a *different origin*, call the API from the browser.
+
+The browser sends a **preflight** `OPTIONS` before a cross-origin call that has an `Authorization` header. The preflight
+**carries no token**, so CORS must be answered before authentication. `http.cors(withDefaults())` puts Spring's `CorsFilter`
+in front and uses the `CorsConfigurationSource` bean:
+
+```bash
+export CORS_ALLOWED_ORIGINS=http://localhost:8085            # local SPA
+# or https://{px}-spa.okta-lab.eeworx.dev, comma-separated for several
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| Allowed origins | `CORS_ALLOWED_ORIGINS` (empty means none) | exact origins only; never `*` with credentials |
+| Methods | `GET, POST, DELETE, OPTIONS` | what the SPA uses |
+| Request headers | `Authorization, Content-Type` | the bearer token and the JSON body |
+| Exposed headers | `WWW-Authenticate` | so the SPA can show `insufficient_scope` details |
+| Max age | `3600` seconds | the browser caches the preflight |
+
+CORS is a **browser** rule. curl, Postman and server-to-server calls ignore it, and it's not an access control:
+the token checks still apply.
+
+**`GET /whoami`** returns the caller's name, the `SCOPE_*`/`PERM_*`/`ROLE_*` authorities, and the claims behind them
+(`iss`, `aud`, `cid`, `scp`, `permissions`, `groups`, `exp`). Use it when a user says "why am I getting 403?".
+
+**Try it**
+
+```bash
+CORS_ALLOWED_ORIGINS=http://localhost:8085 mvn spring-boot:run
+curl -i -X OPTIONS -H 'Origin: http://localhost:8085' -H 'Access-Control-Request-Method: GET' \
+     -H 'Access-Control-Request-Headers: authorization' localhost:8081/api/orders     # 200 + Access-Control-Allow-Origin
+curl -i -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' localhost:8081/api/orders  # 403
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8081/whoami | jq
+```
+
+In the SPA, set `apiBase` to `http://localhost:8081` in `site/config.js` and serve it on port 8085.
+
+**Test:** `CorsAndWhoAmITest` checks that the preflight works without a token, that another origin is rejected, that CORS
+headers appear on `200` and `401` responses, and what `/whoami` returns for Abhi and Vishal.
 
 ## Okta settings these steps expect
 
