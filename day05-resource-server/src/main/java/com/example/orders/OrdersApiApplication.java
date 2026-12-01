@@ -129,6 +129,13 @@ public class OrdersApiApplication {
         return out;
     }
 
+    // v1.8.1: getAttribute()/getClaim() are generic (<A> A). Passed straight to String.valueOf(...), javac picks the
+    // valueOf(char[]) overload and casts the value to char[] -> ClassCastException (500) for a String, Boolean or list.
+    // Taking Object here pins the overload to valueOf(Object).
+    static String str(Object value) {
+        return String.valueOf(value);
+    }
+
     // Okta JWTs use "scp" (array); introspection may return "scope" (space-delimited) or "scp".
     static void addScopeAuthorities(List<GrantedAuthority> out, Object scopeAttr) {
         Collection<?> items;
@@ -310,9 +317,9 @@ public class OrdersApiApplication {
     public Map<String, Object> introspected(@AuthenticationPrincipal OAuth2AuthenticatedPrincipal p) {
         return Map.of(
             "validatedBy", "Okta introspection only",
-            "caller", String.valueOf(p.getAttribute("sub")),
-            "active", String.valueOf(p.getAttribute("active")),
-            "permissions", String.valueOf(p.getAttribute("permissions")),
+            "caller", str(p.getAttribute("sub")),
+            "active", str(p.getAttribute("active")),
+            "permissions", str(p.getAttribute("permissions")),
             "authorities", p.getAuthorities().stream().map(GrantedAuthority::getAuthority).sorted().toList(),
             "orders", List.of(Map.of("id", "A-1001", "total", 42.50)));
     }

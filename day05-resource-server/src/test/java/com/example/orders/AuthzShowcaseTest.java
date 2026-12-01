@@ -5,6 +5,8 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.opaqueToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -158,6 +160,21 @@ class AuthzShowcaseTest {
     void noTokenIs401() throws Exception {
         mvc.perform(get("/api/authz/whoami")).andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("invalid_token"));
+    }
+
+    // v1.8.1 regression: Okta introspection returns sub as String, active as Boolean, permissions as a list.
+    // String.valueOf(p.getAttribute(..)) used to bind to valueOf(char[]) -> ClassCastException -> 500.
+    @Test
+    void introspectedEndpointHandlesStringBooleanAndListAttributes() throws Exception {
+        mvc.perform(get("/introspect/orders").with(opaqueToken()
+                .attributes(a -> { a.put("sub", "elisha.ebenezer@eeworx.dev"); a.put("active", true);
+                                   a.put("permissions", List.of("orders:read")); })
+                .authorities(new SimpleGrantedAuthority("SCOPE_orders:read"), new SimpleGrantedAuthority("PERM_orders:read"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.validatedBy").value("Okta introspection only"))
+            .andExpect(jsonPath("$.caller").value("elisha.ebenezer@eeworx.dev"))
+            .andExpect(jsonPath("$.active").value("true"))
+            .andExpect(jsonPath("$.permissions").value("[orders:read]"));
     }
 
     // ---- Regression: the existing Day 5 endpoints behave exactly as before ----
