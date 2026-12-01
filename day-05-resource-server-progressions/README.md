@@ -7,7 +7,7 @@ same port (`8081`), same environment variables.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+.
 
-> This README grows with the code. At this commit it covers **Steps 01 to 09**.
+> This README grows with the code. At this commit it covers **Steps 01 to 10**.
 
 ## How to follow along
 
@@ -49,6 +49,7 @@ On GitHub, open any commit to see its diff, or compare two steps with
 | [07](#step-07-custom-meta-annotations) | Your own annotations: `@RequiresPermission("orders:delete")` (templated) and `@IsOrdersAdmin` | `authz/RequiresPermission`, `authz/IsOrdersAdmin`, `authz/AuthzConfig` (new), `authz/AuthzController`, `AuthzVariantsTest` | `curl -i -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders/A-1001` | Abhi `200`, Parth `403` |
 | [08](#step-08-ownership-and-data-filtering) | Ownership rules with a bean (`@orderGuard`), `@PostAuthorize`, `@PostFilter` | `authz/OrderGuard`, `authz/DemoOrder` (new), `authz/AuthzController`, `OwnershipTest` (new) | `curl -H "Authorization: Bearer $TOKEN" localhost:8081/api/authz/orders` | Elisha sees only `A-1001`, Parth only `A-2001`, Abhi all 4 |
 | [09](#step-09-cors-for-the-spa-and-whoami) | CORS for a browser SPA (`CORS_ALLOWED_ORIGINS`) and a `/whoami` debug endpoint | `SecurityConfig`, `application.properties`, `WhoAmIController` (new), `CorsAndWhoAmITest` (new) | `curl -i -X OPTIONS -H 'Origin: http://localhost:8085' -H 'Access-Control-Request-Method: GET' localhost:8081/api/orders` | `200` with `Access-Control-Allow-Origin` for a listed origin; `403` for others |
+| [10](#step-10-token-introspection) | Ask Okta on every call (`/v1/introspect`) so revoked tokens fail at once; two filter chains | `IntrospectionConfig`, `IntrospectionController` (new), `SecurityConfig` (`@Order(2)`), `application.properties`, `IntrospectionTest` (new) | `curl -i -H "Authorization: Bearer $TOKEN" localhost:8081/introspect/orders` | `200` (`validatedBy: Okta introspection only`); after revoking the token: `401` |
 
 ## Step 01: Plain Spring Boot orders API
 
@@ -418,6 +419,55 @@ In the SPA, set `apiBase` to `http://localhost:8081` in `site/config.js` and ser
 
 **Test:** `CorsAndWhoAmITest` checks that the preflight works without a token, that another origin is rejected, that CORS
 headers appear on `200` and `401` responses, and what `/whoami` returns for Abhi and Vishal.
+
+## Step 10: Token introspection
+
+**Goal:** close the gap from Step 03. A revoked JWT is still accepted locally until it expires. **Introspection** asks Okta
+`POST {issuer}/v1/introspect` on every request, and Okta answers `{"active": false}` as soon as a token is revoked.
+
+```bash
+export INTROSPECT_CLIENT_ID={clientIdOfAnAppOnThisAuthServer}      # e.g. the lab web client
+export INTROSPECT_CLIENT_SECRET={fromYourSecretStoreOrDotEnv}     # never commit it
+```
+
+**Two filter chains**, and the first one whose `securityMatcher` matches handles the request:
+
+| Order | Chain | Matches | Token check |
+|---|---|---|---|
+| `@Order(1)` | `IntrospectionConfig.introspectionOnly` | `/introspect/**` | `opaqueToken(...)`: one call to Okta per request |
+| `@Order(2)` | `SecurityConfig.api` | everything else | local JWT (JWKS signature, `iss`, `aud`, `exp`) |
+
+The introspector (`IntrospectionConfig`):
+
+- `SpringOpaqueTokenIntrospector` calls Okta with the client ID and secret (HTTP Basic) and maps `scope` to `SCOPE_*`.
+- `withOktaRules(...)` adds two things. The token must be **for this API** (`aud` contains `api://orders`), because
+  `active` alone only says Okta issued it. And the same `PERM_*`/`ROLE_*` mapping as the JWT path applies.
+- With no `INTROSPECT_CLIENT_ID` set, `/introspect/**` answers `401 "introspection not configured"`, and the JWT endpoints still work.
+
+**A bug worth learning from**, in `IntrospectionController.str(Object)`:
+
+```java
+"caller", String.valueOf(p.getAttribute("sub"))   // compiles, then ClassCastException: String cannot be cast to [C
+"caller", str(p.getAttribute("sub"))              // static String str(Object v) { return String.valueOf(v); }
+```
+
+`getAttribute` is generic (`<A> A getAttribute(String)`), so javac picks the **most specific** overload,
+`String.valueOf(char[])`, and inserts a cast to `char[]`. Okta returns `sub` as a String, `active` as a Boolean and
+`permissions` as a List, so every call failed with a `500`. A helper that takes `Object` pins the call to `valueOf(Object)`.
+The same fix is in `../day05-resource-server`.
+
+| | Local JWT (`/api/**`) | Introspection (`/introspect/**`) |
+|---|---|---|
+| Cost | none per request (keys cached) | one HTTP call to Okta per request |
+| Revoked token | accepted until `exp` | rejected immediately |
+| Needs a secret | no | yes, the client credentials |
+| Works for opaque tokens | no | yes |
+
+**Try it:** get a token, call `/introspect/orders` (`200`), revoke the token (`POST /v1/revoke`, or sign out in the SPA
+with revoke on), and call it again (`401`). `/api/orders` with the same token keeps answering `200` until the token expires.
+
+**Test:** `IntrospectionTest` uses `opaqueToken()`. It covers the String/Boolean/List regression, `403` without the scope,
+`401` when introspection isn't configured, and a unit test of the audience check and authority mapping.
 
 ## Okta settings these steps expect
 
