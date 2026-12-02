@@ -32,6 +32,9 @@ android {
         buildConfigField("String", "SIGN_OUT_REDIRECT_URI", str(local("signOutRedirectUri", "com.example.oktalab:/logout")))
         buildConfigField("String", "SCOPES", str(local("scopes", "openid profile email offline_access orders:read")))
         buildConfigField("String", "ORDERS_API_BASE", str(local("ordersApiBase", "https://api.okta-lab.eeworx.dev")))
+
+        // Step 19: web-authentication-ui registers the redirect activity for this scheme (com.example.oktalab).
+        manifestPlaceholders["webAuthenticationRedirectScheme"] = signInRedirectUri.substringBefore(":")
     }
 
     buildFeatures { buildConfig = true }
@@ -43,6 +46,14 @@ android {
 }
 
 dependencies {
+    // Step 19: Okta Mobile Kotlin SDK, versions aligned by the BOM (3.2.0 = auth-foundation 3.2.0,
+    // oauth2 3.2.0, web-authentication-ui 3.1.1). Same set as ../day07-android-signin.
+    implementation(platform("com.okta.kotlin:bom:3.2.0"))
+    implementation("com.okta.kotlin:auth-foundation")
+    implementation("com.okta.kotlin:oauth2")
+    implementation("com.okta.kotlin:web-authentication-ui")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0") // reading claims
+
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
 
