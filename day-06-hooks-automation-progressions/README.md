@@ -12,7 +12,7 @@ either one can sit behind the hook Okta calls.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Okta Spring Boot Starter 3.1.0, Java 17+, Maven 3.9+. No new dependencies.
 
-> This README grows with the code. At this commit it covers **Steps 12 to 14**.
+> This README grows with the code. At this commit it covers **Steps 12 to 15**.
 
 ## How to follow along
 
@@ -59,6 +59,7 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 | [13](#step-13-hook-secret-event-parsing-and-replay-protection) | Constant-time shared-secret check, Okta's event payload, de-duplication by event `uuid` | `hooks/HookSecret`, `HookSecretFilter`, `EventHookPayload`, `EventProcessor`, `HookEventsController` (new), `HooksSecurityConfig`, `application.properties`, 2 new tests | send the sample delivery twice with `Authorization: $HOOK_SECRET` | `200` twice; log says `processed=1`, then `duplicates=2`; no secret: `401` |
 | [13b](#step-13b-event-hook-does-real-work-offboarding-and-onboarding) | The event hook does real work: deactivate/suspend blocks the user at the API even with a valid token, activate unblocks, create provisions a default tier record | `hooks/BlockedUsers`, `BlockedUserFilter`, `CustomerTierDirectory` (new), `EventProcessor`, `SecurityConfig`, `Order`, `OrdersController`, `HookEventsController`, 3 sample payloads, `OffboardingOnboardingTest` | send `event-hook-deactivate.json`, then call `/api/orders` with that user's token | `403 user_blocked`; after `event-hook-activate.json`: `200` |
 | [14](#step-14-token-inline-hook-adds-customertier) | A token inline hook: Okta asks your service while minting tokens; JSON Patch commands | `hooks/TokenHookController`, `hooks/CustomerTierDirectory` (new), `customer-tiers.csv`, `application.properties`, sample request, `TokenHookTest` | `curl -X POST -H "Authorization: $HOOK_SECRET" -d @src/test/resources/okta/token-hook-request.json localhost:8081/okta/token` | `com.okta.access.patch` + `com.okta.identity.patch` adding `customerTier: gold` |
+| [15](#step-15-the-orders-api-enforces-customertier-with-preauthorize) | Use a hook-added claim in `@PreAuthorize`: `customerTier` to `TIER_*`, failing closed | `OktaAuthorities`, `IntrospectionConfig`, `OrdersController`, `WhoAmIController`, `DemoUsers`, `CustomerTierTest` (new) | `curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"item":"YubiKey","total":55}' localhost:8081/api/orders/express` | Parth (gold) `201`; Abhi (standard) `403`; no claim `403` |
 
 ## Step 12: Event hook endpoint and the verification challenge
 
@@ -276,6 +277,62 @@ curl -s -X POST -H "Authorization: $HOOK_SECRET" -H 'Content-Type: application/j
 **In Okta (trainer, Super Admin):** Workflow > Inline Hooks > Add Inline Hook > Token, URL `https://{publicHost}/okta/token`,
 authentication field `authorization`, secret = `HOOK_SECRET`. Then on the orders authorization server, edit the access policy
 rule and choose the hook under **Use this inline hook**. New tokens then carry `customerTier`.
+
+## Step 15: The orders API enforces `customerTier` with `@PreAuthorize`
+
+**Goal:** close the loop with Day 5. The claim the hook adds (Step 14) now **decides access** in the API.
+
+**What changed**
+
+- `OktaAuthorities.tier(...)` (new): `customerTier: "gold"` becomes the authority `TIER_gold`, next to `SCOPE_*`, `PERM_*`
+  and `ROLE_*`. Only simple names map, and a missing claim maps to nothing.
+- `IntrospectionConfig`: the same mapping for opaque tokens on `/introspect/**`.
+- `OrdersController`: `POST /api/orders/express`, for gold and platinum customers who may create orders:
+
+```java
+@PostMapping("/api/orders/express")
+@PreAuthorize("hasAuthority('PERM_orders:create') and hasAnyAuthority('TIER_gold', 'TIER_platinum')")
+// or, reading the claim directly:
+// @PreAuthorize("hasAuthority('PERM_orders:create') and {'gold','platinum'}.contains(principal.claims['customerTier'])")
+```
+
+- `WhoAmIController`: shows `tier` and the `customerTier` claim.
+- `DemoUsers.token(..., tier)`: the test tokens can carry the claim.
+- `CustomerTierTest` (new, 8 tests).
+
+| Caller | Scope `orders:create` | `PERM_orders:create` | `customerTier` | `POST /api/orders/express` |
+|---|---|---|---|---|
+| Parth (Sales) | yes | yes | `gold` | **201** |
+| Shwetha (FC Admins) | yes | yes | `platinum` | **201** |
+| Abhi (FC Admins) | yes | yes | `standard` | 403 |
+| Elisha (Customers) | yes | no | `gold` | 403 |
+| Parth, token minted while the hook was down | yes | yes | (missing) | 403 |
+| Parth via a client without `orders:create` | no | yes | `gold` | 403 (URL rule, `insufficient_scope`) |
+
+Three independent sources now meet in one decision: the **client's scopes** (authorization server policy), the **user's
+permissions** (Okta groups) and the **customer tier** (an external system, through the hook). A missing tier claim
+**fails closed**, which matters because Okta issues tokens without the claim when the hook fails.
+
+**How to run**
+
+```bash
+export ORDERS_ISSUER=https://{yourOktaDomain}/oauth2/{ordersAuthServerId} ORDERS_AUDIENCE=api://orders
+mvn spring-boot:run
+```
+
+**Curl to try** (a token minted after the trainer attached the Step 14 hook to the access policy rule)
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8081/whoami | jq '.tier, .claims.customerTier'
+curl -i -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"item":"YubiKey 5C","total":55}' localhost:8081/api/orders/express      # Parth 201, Abhi 403
+```
+
+**Exercise:** stop the hook service, get a new token for Parth (sign-in still works), and call `/api/orders/express`
+again. Then find the failure in the System Log with Step 16: `eventType sw "inline_hook"`.
+
+**Step 13b meets Step 15:** `POST /api/orders/express` is under `/api/orders/**`, so `BlockedUserFilter` also stops a deactivated gold customer
+there, before `@PreAuthorize` runs: a valid `customerTier` claim does not outlive the account (`aBlockedGoldCustomerLosesTheExpressEndpointToo`).
 
 ## Okta settings these steps expect
 
