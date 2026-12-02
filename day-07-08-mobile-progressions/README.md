@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 21**.
+> This README grows with the code. At this commit it covers **Steps 18 to 22**.
 
 ## How to follow along
 
@@ -61,8 +61,7 @@ are public clients and prove themselves with PKCE instead.
 | [19](#step-19-browser-sign-in-with-pkce-okta-kotlin-sdk) | 7 | Authorization Code + PKCE in a Custom Tab with the Okta SDK, encrypted token storage | `LabApplication` (new), `MainActivity`, `auth/TokenClaims`, `TokenClaimsTest`, manifest, layout, `app/build.gradle.kts` | Sign in, then Show token claims | `aud: api://orders`, your `scp`, `/userinfo` claims |
 | [20](#step-20-call-the-orders-api-with-the-access-token) | 7 | Bearer tokens against the Day 5 resource server, reading 401 vs 403 | `api/OrdersApiClient` (new), `OrdersApiClientTest`, `MainActivity`, layout | GET /whoami, GET /api/orders | `200` with your scopes; `403` without the permission |
 | [21](#step-21-biometric-unlock-of-the-stored-tokens) | 7 | A biometric-gated Keystore key; cancel, lockout, changed biometrics | `auth/BiometricPolicy` (new), `BiometricPolicyTest`, `LabApplication`, `MainActivity` | `requireBiometric=true`, reinstall, reopen | prompt before tokens are read |
-
-Steps 18-22 are Day 7; Steps 23-25 (Day 8) follow.
+| [22](#step-22-native-sso-token-exchange-end-of-day-7) | 7 | Native SSO: `device_sso`, `device_secret`, token exchange for a second app | `auth/NativeSso` (new), `NativeSsoTest`, `MainActivity` | Native SSO button | app 2 tokens: same `sub`, different `cid`, no prompt |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -164,7 +163,38 @@ enroll a fingerprint, and touch the sensor in Extended controls > Fingerprint (o
 
 **Tests:** `BiometricPolicyTest` (6).
 
-## Tests at Step 21
+## Step 22: Native SSO token exchange (end of Day 7)
+
+**What changed.** Lab 7.4 in the app. When app 1 signs in with scope `device_sso` (plus `openid offline_access`),
+Okta returns a **`device_secret`** next to the tokens. A second native app from the same vendor on the same device can
+exchange app 1's `id_token` + `device_secret` for **its own** tokens, with no browser and no password:
+
+```
+POST {issuer}/v1/token
+  client_id=<app 2>   grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+  subject_token=<id_token>      subject_token_type=urn:ietf:params:oauth:token-type:id_token
+  actor_token=<device_secret>   actor_token_type=urn:x-oath:params:oauth:token-type:device-secret
+  scope=openid offline_access orders:read   audience=api://orders
+```
+
+The app sends this with the SDK's `com.okta.oauth2.kmp.TokenExchangeFlow`, using a second `OAuth2Client` for
+`sso2ClientId`. `auth/NativeSso` checks the preconditions first (device_sso granted? id_token and device_secret
+present? a different app 2?) and proves the result on screen: **same `sub`, different `cid`**. App 2's tokens stay in
+memory here; a real second app would keep them in its own encrypted storage. In real life both apps share the
+`device_secret` through protected shared storage (same signing key / keychain group), never through logs or backups.
+
+**Run it.** Add `device_sso` to `scopes`, set `sso2ClientId` ({px}-Lab Mobile 2), rebuild, sign in again, then tap
+**Native SSO: get app 2 tokens**.
+
+**Try this.**
+1. Tap it before signing in again with `device_sso`: the precheck explains why it can't work yet.
+2. Lab 7.4 stretch: revoke the device secret and repeat. What does app 2 get now?
+
+**Tests:** `NativeSsoTest` (5): scopes, every precheck, the exact form of the Lab 7.4 curl, the result text.
+
+**End of Day 7.** Tag your own checkout here if you like: `git tag my-day7-end`.
+
+## Tests at Step 22
 
 | Test class | Tests | Covers |
 |---|---|---|
@@ -172,8 +202,9 @@ enroll a fingerprint, and touch the sensor in Extended controls > Fingerprint (o
 | `TokenClaimsTest` | 5 | claim parsing, expiry (Step 19) |
 | `OrdersApiClientTest` | 6 | Bearer header, 401/403, no token, network error (Step 20) |
 | `BiometricPolicyTest` | 6 | readiness, cancel, lockout, key invalidated (Step 21) |
+| `NativeSsoTest` | 5 | prechecks, token-exchange form, result (Step 22) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 23 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 28 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -188,6 +219,9 @@ Sign-on policy | 18 | the app's Sign On tab: your {px}-Lab apps policy (Lab 1.2)
 Authorization server | 18 | the one that issues `aud = api://orders` tokens (the orders API trusts only that issuer). `issuer=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}` |
 Access policy rule | 19 | on that server: a rule covering {px}-Lab Mobile with Authorization Code + Refresh Token, scopes `openid profile email offline_access orders:read` (trainer, if it's the shared orders server) |
 Orders API | 20 | Day 5's resource server, `ordersApiBase=https://api.okta-lab.eeworx.dev`; the user needs an orders group for `/api/orders` (Day 5 `permissions` claim) |
+Native SSO (org feature) | 22 | `device_sso` listed on the server's Scopes tab (trainer checks the org feature) |
+Second native app **{px}-Lab Mobile 2** | 22 | same settings, its own redirect URI; **Token Exchange** grant on **both** apps; same group and sign-on policy |
+Policy rule for Native SSO | 22 | grant types (Advanced) include **Token Exchange**; scopes also allow `device_sso` |
 
 ## Device smoke test (trainer)
 
@@ -202,6 +236,7 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 5 | 20 | GET /whoami, GET /api/orders | `200` with `SCOPE_orders:read`; `/api/orders` `403` for a user without the permission |
 6 | 21 | `requireBiometric=true`, uninstall, install, sign in, reopen | prompt before "Unlocked"; Cancel keeps the tokens |
 7 | 21 | enroll a second fingerprint, reopen | "Biometrics changed"; Reset local tokens; sign in works again |
+8 | 22 | `device_sso` in scopes, sign in, Native SSO | same `sub`, different `cid`, no prompt |
 
 ## Where this goes next
 
