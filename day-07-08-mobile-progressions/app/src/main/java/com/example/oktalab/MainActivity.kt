@@ -1,25 +1,110 @@
 package com.example.oktalab
 
 import android.os.Bundle
+import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.example.oktalab.auth.TokenClaims
 import com.example.oktalab.config.LabConfig
+import com.okta.authfoundation.client.TokenInfo
+import com.okta.authfoundation.credential.RevokeTokenType
+import com.okta.authfoundation.credential.kmp.Credential
+import com.okta.authfoundation.credential.kmp.TokenData
+import com.okta.webauthenticationui.WebAuthentication
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /**
- * Step 18: an empty one-screen app. It only reads and checks the configuration; Step 19 adds sign-in.
+ * Step 18: one screen that reads and checks the configuration.
+ * Step 19: browser sign-in (Authorization Code + PKCE in a Custom Tab), claims, and a basic sign-out.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
+    private val config get() = LabApplication.config
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         output = findViewById(R.id.output)
 
-        val config = labConfig()
         val problems = config.validate()
-        output.text = if (problems.isEmpty()) "Config OK.\n\n${config.summary()}"
-        else "Fix local.properties:\n- " + problems.joinToString("\n- ")
+        if (problems.isNotEmpty()) {
+            show("Fix local.properties:\n- " + problems.joinToString("\n- "))
+            return // nothing below may talk to Okta with a broken config
+        }
+
+        findViewById<Button>(R.id.signIn).setOnClickListener { signIn() }
+        findViewById<Button>(R.id.claims).setOnClickListener { withCredential { showClaims(it) } }
+        findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
+
+        lifecycleScope.launch {
+            val stored = LabApplication.credentials.getDefault().getOrNull()
+            show(if (stored == null) "Signed out.\n\n${config.summary()}" else "Signed in (stored credential). Scopes: ${stored.scope()}")
+        }
+    }
+
+    // Step 19: the SDK builds the /authorize URL with state, nonce and a PKCE code_challenge (S256),
+    // opens it in a Custom Tab, receives com.example.oktalab:/login?code=..., and redeems the code with
+    // the code_verifier. No client secret exists anywhere in this app.
+    private fun signIn() {
+        lifecycleScope.launch {
+            show("Opening the Okta sign-in page...")
+            WebAuthentication(LabApplication.client).login(
+                context = this@MainActivity,
+                redirectUrl = config.signInRedirectUri,
+                scope = config.scopes,
+            ).fold(
+                onFailure = { show("Sign-in failed: ${it.message}") },
+                onSuccess = { tokens ->
+                    val credential = LabApplication.credentials.store(tokens.toTokenData()).getOrThrow()
+                    LabApplication.credentials.setDefault(credential)
+                    show("Signed in. Scopes: ${credential.scope()}\n" +
+                        "Access token expires in ${tokens.expiresIn} s, refresh token: ${tokens.refreshToken != null}")
+                }
+            )
+        }
+    }
+
+    private suspend fun showClaims(credential: Credential) {
+        val now = System.currentTimeMillis() / 1000
+        val access = TokenClaims.parse(credential.token.accessToken)
+        val id = TokenClaims.parse(credential.token.idToken)
+        val text = buildString {
+            appendLine("Access token claims (expires in ${access?.secondsUntilExpiry(now)} s):")
+            access?.displayLines()?.forEach { appendLine("  $it") }
+            appendLine("ID token claims:")
+            id?.displayLines()?.forEach { appendLine("  $it") }
+            credential.getUserInfo().fold(
+                onSuccess = { info ->
+                    appendLine("/userinfo:")
+                    info.deserializeClaims(JsonObject.serializer()).forEach { (k, v) -> appendLine("  $k: $v") }
+                },
+                onFailure = { appendLine("/userinfo failed: ${it.message}") }
+            )
+        }
+        show(text)
+    }
+
+    private suspend fun signOut(credential: Credential) {
+        // Step 19 keeps it simple; Step 25 turns this into an ordered, verified SignOutPlan.
+        credential.token.idToken?.let { idToken ->
+            WebAuthentication(LabApplication.client).logoutOfBrowser(this, config.signOutRedirectUri, idToken)
+        }
+        credential.revokeToken(RevokeTokenType.REFRESH_TOKEN)
+        credential.deleteAsync()
+        show("Signed out.")
+    }
+
+    private fun withCredential(block: suspend (Credential) -> Unit) {
+        lifecycleScope.launch {
+            val credential = LabApplication.credentials.getDefault().getOrNull()
+            if (credential == null) show("Sign in first.") else block(credential)
+        }
+    }
+
+    private fun show(text: String) {
+        output.text = text
     }
 
     companion object {
@@ -31,5 +116,23 @@ class MainActivity : AppCompatActivity() {
             scopes = LabConfig.parseScopes(BuildConfig.SCOPES),
             ordersApiBase = BuildConfig.ORDERS_API_BASE,
         )
+
+        /** Same conversion as the SDK sample's SampleHelper.toTokenData(). */
+        fun TokenInfo.toTokenData(): TokenData {
+            val configuration = LabApplication.client.configuration
+            return TokenData(
+                id = id,
+                tokenType = tokenType,
+                expiresIn = expiresIn,
+                accessToken = accessToken,
+                scope = scope,
+                refreshToken = refreshToken,
+                idToken = idToken,
+                deviceSecret = deviceSecret,
+                issuedTokenType = issuedTokenType,
+                configuration = configuration,
+                issuedAt = configuration.clock.currentTimeEpochSecond()
+            )
+        }
     }
 }
