@@ -18,6 +18,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
  *                                           PERM_admin           what the USER may do (from their Okta groups)
  *   groups       ["Everyone","FC Admins"] -> ROLE_EVERYONE,
  *                                           ROLE_FC_ADMINS       the user's Okta groups, for hasRole() (Step 06)
+ *   customerTier "gold"                 -> TIER_gold            from the token inline hook (Step 14, enforced in Step 15)
  * </pre>
  *
  * Okta setup: each group has a string-array profile attribute "permissions" (Customers: orders:read; Sales: orders:read,
@@ -38,6 +39,7 @@ public final class OktaAuthorities {
             out.addAll(scopes(jwt.getClaimAsString("scope")));       // other issuers: space-separated string
             out.addAll(permissions(jwt.getClaim("permissions")));
             out.addAll(roles(jwt.getClaim("groups")));
+            out.addAll(tier(jwt.getClaim("customerTier")));         // Step 15: added by the token inline hook
             return new ArrayList<>(out);
         });
         // authentication.getName() stays the "sub" claim = the user's Okta login on a custom authorization server
@@ -61,6 +63,15 @@ public final class OktaAuthorities {
         List<GrantedAuthority> out = new ArrayList<>();
         if (claim instanceof Collection<?> c) c.forEach(p -> out.add(new SimpleGrantedAuthority("PERM_" + p)));
         return out;
+    }
+
+    /**
+     * Step 15: "gold" -> TIER_gold. The claim comes from the token inline hook (Step 14). If the hook was down when
+     * the token was minted, the claim is simply missing, so there is no TIER_* authority and tier checks fail closed.
+     */
+    public static List<GrantedAuthority> tier(Object claim) {
+        String t = claim == null ? "" : String.valueOf(claim).trim().toLowerCase();
+        return t.isEmpty() || !t.matches("[a-z0-9_-]+") ? List.of() : List.of(new SimpleGrantedAuthority("TIER_" + t));
     }
 
     /**

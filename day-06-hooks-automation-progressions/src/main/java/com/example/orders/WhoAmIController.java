@@ -23,9 +23,10 @@ public class WhoAmIController {
         body.put("scopes", all.stream().filter(a -> a.startsWith("SCOPE_")).toList());
         body.put("permissions", all.stream().filter(a -> a.startsWith("PERM_")).toList());
         body.put("roles", all.stream().filter(a -> a.startsWith("ROLE_")).toList());
+        body.put("tier", all.stream().filter(a -> a.startsWith("TIER_")).toList());   // Step 15
         body.put("authorities", all);
         Map<String, Object> claims = new LinkedHashMap<>();
-        for (String c : List.of("iss", "aud", "cid", "uid", "scp", "permissions", "groups", "exp")) {
+        for (String c : List.of("iss", "aud", "cid", "uid", "scp", "permissions", "groups", "customerTier", "exp")) {
             Object v = auth.getToken().getClaims().get(c);
             if (v != null) claims.put(c, String.valueOf(v));
         }

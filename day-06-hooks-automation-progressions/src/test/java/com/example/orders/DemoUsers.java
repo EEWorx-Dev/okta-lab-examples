@@ -21,7 +21,13 @@ final class DemoUsers {
     static final List<String> ALL_SCOPES = List.of("openid", "profile", "email", "orders:read", "orders:create", "orders:delete");
 
     static JwtRequestPostProcessor token(String sub, List<String> scp, List<String> permissions, List<String> groups) {
+        return token(sub, scp, permissions, groups, null);
+    }
+
+    /** Step 15: the same, plus the customerTier claim the token inline hook adds (null = hook didn't run). */
+    static JwtRequestPostProcessor token(String sub, List<String> scp, List<String> permissions, List<String> groups, String tier) {
         return jwt().jwt(j -> {
+                if (tier != null) j.claim("customerTier", tier);
                 j.claims(c -> c.remove("scope"));   // jwt() adds scope=read by default; Okta uses scp
                 j.subject(sub).claim("scp", scp).claim("groups", groups);
                 if (permissions != null) j.claim("permissions", permissions);

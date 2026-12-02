@@ -50,6 +50,20 @@ public class OrdersController {
         return ResponseEntity.status(HttpStatus.CREATED).body(store.create(body.item(), body.total(), by));
     }
 
+    /**
+     * Step 15: express orders are for gold and platinum customers. Two independent checks, both from the token:
+     * the USER's permission (Okta groups, Day 5) AND the customer tier (external system, via the token hook).
+     * The URL rule for POST /api/orders/** still needs SCOPE_orders:create first.
+     *
+     * Same check reading the claim directly, without the TIER_* mapping:
+     *   @PreAuthorize("hasAuthority('PERM_orders:create') and {'gold','platinum'}.contains(principal.claims['customerTier'])")
+     */
+    @PostMapping("/api/orders/express")
+    @PreAuthorize("hasAuthority('PERM_orders:create') and hasAnyAuthority('TIER_gold', 'TIER_platinum')")
+    public ResponseEntity<Order> express(@RequestBody NewOrder body, Principal principal) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(store.create("[express] " + body.item(), body.total(), principal.getName()));
+    }
+
     @DeleteMapping("/api/orders/{id}")
     @PreAuthorize("hasAuthority('PERM_orders:delete')")
     public ResponseEntity<Void> delete(@PathVariable String id) {

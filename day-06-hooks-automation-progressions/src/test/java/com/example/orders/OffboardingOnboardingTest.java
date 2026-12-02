@@ -102,6 +102,17 @@ class OffboardingOnboardingTest {
             .andExpect(jsonPath("$[0].id").value(ID));
     }
 
+    /** Step 15 + 13b: a gold customer may use the express endpoint, until Okta says the account is deactivated. */
+    @Test
+    void aBlockedGoldCustomerLosesTheExpressEndpointToo() throws Exception {
+        JwtRequestPostProcessor gold = token(LOGIN, ALL_SCOPES, List.of("orders:read", "orders:create"), List.of("Everyone", "Sales"), "gold");
+        mvc.perform(post("/api/orders/express").with(gold).contentType(MediaType.APPLICATION_JSON).content(ORDER))
+            .andExpect(status().isCreated());
+        mvc.perform(event("user.lifecycle.deactivate", LOGIN, ID, "SUCCESS")).andExpect(status().isOk());
+        mvc.perform(post("/api/orders/express").with(gold).contentType(MediaType.APPLICATION_JSON).content(ORDER))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("user_blocked"));
+    }
+
     @Test
     void theBlockedUsersOrdersAreMarkedLocked() throws Exception {
         orders.create("laptop", 900, LOGIN);
