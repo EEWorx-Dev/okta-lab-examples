@@ -1,6 +1,5 @@
 package com.example.orders.hooks;
 
-import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
  *       3 seconds, then retries once), so do the real work after answering.</li>
  * </ol>
  *
+ * Step 13: HookSecretFilter has already checked the shared secret before either method runs, and deliveries are
+ * parsed into EventHookPayload and handed to EventProcessor (idempotent by event uuid).
+ *
  * See the handout handouts/pkce-event-hooks for why the challenge exists and what it does NOT protect against.
  */
 @RestController
@@ -30,6 +32,12 @@ public class EventHookController {
 
     static final String CHALLENGE_HEADER = "X-Okta-Verification-Challenge";
     private static final Logger log = LoggerFactory.getLogger(EventHookController.class);
+
+    private final EventProcessor processor;
+
+    public EventHookController(EventProcessor processor) {
+        this.processor = processor;
+    }
 
     /** Echo the challenge. Header names are case-insensitive, so x-okta-verification-challenge works too. */
     @GetMapping("/okta/events")
@@ -41,12 +49,15 @@ public class EventHookController {
         return ResponseEntity.ok(Map.of("verification", challenge));
     }
 
-    /** Step 12: acknowledge and count. Step 13 checks the secret, parses the events and skips replays. */
+    /**
+     * Step 13: parse, de-duplicate, process, answer 200. Processing here is a few in-memory operations; if yours
+     * calls other systems, queue the events and answer first (Okta's timeout is about 3 seconds).
+     */
     @PostMapping("/okta/events")
-    public ResponseEntity<Void> receive(@RequestBody Map<String, Object> body) {
-        Object data = body.get("data");
-        Object events = data instanceof Map<?, ?> m ? m.get("events") : null;
-        log.info("event hook delivery {} with {} event(s)", body.get("eventId"), events instanceof List<?> l ? l.size() : 0);
+    public ResponseEntity<Void> receive(@RequestBody EventHookPayload delivery) {
+        EventProcessor.Result r = processor.process(delivery);
+        log.info("event hook delivery {}: processed={} duplicates={} skipped={}", delivery.eventId(),
+            r.processed(), r.duplicates(), r.skipped());
         return ResponseEntity.ok().build();
     }
 }
