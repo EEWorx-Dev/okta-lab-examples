@@ -12,7 +12,7 @@ either one can sit behind the hook Okta calls.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+. No new dependencies.
 
-> This README grows with the code. At this commit it covers **Steps 12 to 13**.
+> This README grows with the code. At this commit it covers **Steps 12 to 14**.
 
 ## How to follow along
 
@@ -58,6 +58,7 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 | [12](#step-12-event-hook-endpoint-and-the-verification-challenge) | An `@Order(0)` chain for `/okta/**` and Okta's one-time `X-Okta-Verification-Challenge` | `hooks/HooksSecurityConfig`, `hooks/EventHookController` (new), sample payload, `EventHookVerificationTest` | `curl -H 'X-Okta-Verification-Challenge: hello123' localhost:8081/okta/events` | `{"verification":"hello123"}` |
 | [13](#step-13-hook-secret-event-parsing-and-replay-protection) | Constant-time shared-secret check, Okta's event payload, de-duplication by event `uuid` | `hooks/HookSecret`, `HookSecretFilter`, `EventHookPayload`, `EventProcessor`, `HookEventsController` (new), `HooksSecurityConfig`, `application.properties`, 2 new tests | send the sample delivery twice with `Authorization: $HOOK_SECRET` | `200` twice; log says `processed=1`, then `duplicates=2`; no secret: `401` |
 | [13b](#step-13b-event-hook-does-real-work-offboarding-and-onboarding) | The event hook does real work: deactivate/suspend blocks the user at the API even with a valid token, activate unblocks, create provisions a default tier record | `hooks/BlockedUsers`, `BlockedUserFilter`, `CustomerTierDirectory` (new), `EventProcessor`, `SecurityConfig`, `Order`, `OrdersController`, `HookEventsController`, 3 sample payloads, `OffboardingOnboardingTest` | send `event-hook-deactivate.json`, then call `/api/orders` with that user's token | `403 user_blocked`; after `event-hook-activate.json`: `200` |
+| [14](#step-14-token-inline-hook-adds-customertier) | A token inline hook: Okta asks your service while minting tokens; JSON Patch commands | `hooks/TokenHookController`, `hooks/CustomerTierDirectory` (new), `customer-tiers.csv`, `application.properties`, sample request, `TokenHookTest` | `curl -X POST -H "Authorization: $HOOK_SECRET" -d @src/test/resources/okta/token-hook-request.json localhost:8081/okta/token` | `com.okta.access.patch` + `com.okta.identity.patch` adding `customerTier: gold` |
 
 ## Step 12: Event hook endpoint and the verification challenge
 
@@ -221,6 +222,60 @@ after a newer `deactivate`, so a production service compares the event `publishe
 
 **Exercise:** deactivate the user in your Okta org while the SPA is signed in. How long until the API refuses them? (Instantly, once the hook delivers.) Then
 turn the hook off and try again: the old token keeps working until `exp`.
+
+## Step 14: Token inline hook adds `customerTier`
+
+**Goal:** put data from **outside Okta** into the tokens Okta mints (Lab 6.3), here a customer tier from a CRM-like source.
+
+**What changed**
+
+- `hooks/TokenHookController` (new): `POST /okta/token`. Okta calls it while minting tokens, **waits for the answer**
+  (about 3 seconds at most) and applies the returned commands, which are JSON Patch operations:
+  `com.okta.access.patch` for the access token, plus `com.okta.identity.patch` only when an ID token is minted (`openid`).
+- `hooks/CustomerTierDirectory` (extended; it started in Step 13b): the "external system", now seeded from a `login,tier` CSV at
+  startup. Lookups ignore case; unknown users get `standard`. Users the event hook provisioned (Step 13b `user.lifecycle.create`)
+  are in the same store, so their **first** token already says `silver` instead of `standard`.
+- `src/main/resources/customer-tiers.csv` (new): Parth `gold`, Elisha `gold`, Abhi `standard`, Shwetha `platinum`.
+  Override it with `TIERS_FILE=file:./my-tiers.csv`.
+- `application.properties`: `app.hooks.tiers-file`, `app.hooks.default-tier`.
+- The same `HookSecretFilter` protects `/okta/token`: one `/okta/**` chain, one `HOOK_SECRET`.
+- `src/test/resources/okta/token-hook-request.json` (new): a sample `com.okta.oauth2.tokens.transform` request for Parth.
+- `TokenHookTest` (new, 5 tests).
+
+```json
+{"commands":[
+  {"type":"com.okta.access.patch",   "value":[{"op":"add","path":"/claims/customerTier","value":"gold"}]},
+  {"type":"com.okta.identity.patch", "value":[{"op":"add","path":"/claims/customerTier","value":"gold"}]}]}
+```
+
+| Event hook (Steps 12-13) | Token inline hook (this step) |
+|---|---|
+| after the fact, asynchronous | during sign-in, synchronous: the user is waiting |
+| Okta ignores your answer (just `200`) | your answer **changes the token** |
+| retried once on failure | on failure or timeout the token is issued **without** your claim |
+| verification `GET` once | no verification step |
+
+The claim is `customerTier`, the same as the Node sample in `../day06-token-hook` and the guide, so either service can sit
+behind the hook. Use `"op": "replace"` if the claim already exists on the authorization server; `add` fails then.
+
+**How to run**
+
+```bash
+export HOOK_SECRET="Basic $(openssl rand -hex 24)"
+mvn spring-boot:run
+```
+
+**Curl to try** (or `tools/simulate-okta-hooks.sh token` with `HOOK_URL=http://localhost:8081/okta/token`)
+
+```bash
+curl -s -X POST -H "Authorization: $HOOK_SECRET" -H 'Content-Type: application/json' \
+  -d @src/test/resources/okta/token-hook-request.json -w '  [%{http_code} in %{time_total}s]\n' localhost:8081/okta/token
+# {"commands":[... "value":"gold" ...]}  [200 in 0.07s]
+```
+
+**In Okta (trainer, Super Admin):** Workflow > Inline Hooks > Add Inline Hook > Token, URL `https://{publicHost}/okta/token`,
+authentication field `authorization`, secret = `HOOK_SECRET`. Then on the orders authorization server, edit the access policy
+rule and choose the hook under **Use this inline hook**. New tokens then carry `customerTier`.
 
 ## Okta settings these steps expect
 

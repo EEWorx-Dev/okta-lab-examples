@@ -1,0 +1,8 @@
+# Step 14: the "external system" for the token inline hook (think CRM or billing). login,tier
+# Lookups ignore case. Anyone not listed gets app.hooks.default-tier (standard).
+login,tier
+parth.dubey@firstcitizens.com,gold
+elisha.ebenezer@eeworx.dev,gold
+abhi.gummaraju@firstcitizens.com,standard
+shwetha.doddahanumaiah@firstcitizens.com,platinum
+asha.rao@example.com,gold

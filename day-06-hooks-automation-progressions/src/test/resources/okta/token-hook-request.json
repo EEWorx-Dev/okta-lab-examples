@@ -1,0 +1,47 @@
+{
+  "source": "https://{yourOktaDomain}/oauth2/ausTEST/v1/authorize",
+  "eventId": "3OWo4oo-QQ-rBWfRyTmQYw",
+  "eventTime": "2026-12-02T05:10:11.000Z",
+  "eventTypeVersion": "1.0",
+  "cloudEventVersion": "0.1",
+  "contentType": "application/json",
+  "eventType": "com.okta.oauth2.tokens.transform",
+  "data": {
+    "context": {
+      "request": { "id": "reqTEST", "method": "GET", "url": { "value": "https://{yourOktaDomain}/oauth2/ausTEST/v1/authorize?..." } },
+      "protocol": {
+        "type": "OAUTH2.0",
+        "request": { "scope": "openid profile email orders:read orders:create", "response_type": "code", "client_id": "0oaSPATEST" },
+        "issuer": { "uri": "https://{yourOktaDomain}/oauth2/ausTEST" },
+        "client": { "id": "0oaSPATEST", "name": "Orders SPA", "type": "PUBLIC" }
+      },
+      "session": { "id": "102TEST", "userId": "00uPARTHTEST", "status": "ACTIVE" },
+      "user": {
+        "id": "00uPARTHTEST",
+        "passwordChanged": "2026-11-20T10:00:00.000Z",
+        "profile": { "login": "Parth.Dubey@firstcitizens.com", "firstName": "Parth", "lastName": "Dubey", "locale": "en", "timeZone": "Asia/Kolkata" },
+        "_links": { "groups": { "href": "https://{yourOktaDomain}/api/v1/users/00uPARTHTEST/groups" } }
+      },
+      "policy": { "id": "00pTEST", "rule": { "id": "0prTEST" } }
+    },
+    "identity": {
+      "claims": {
+        "sub": "00uPARTHTEST", "name": "Parth Dubey", "email": "parth.dubey@firstcitizens.com",
+        "ver": 1, "iss": "https://{yourOktaDomain}/oauth2/ausTEST", "aud": "0oaSPATEST",
+        "jti": "ID.TEST", "amr": ["pwd"], "idp": "00oTEST", "nonce": "n-0S6_WzA2Mj",
+        "preferred_username": "Parth.Dubey@firstcitizens.com", "auth_time": 1764652200
+      },
+      "token": { "lifetime": { "expiration": 3600 } }
+    },
+    "access": {
+      "claims": {
+        "ver": 1, "jti": "AT.TEST", "iss": "https://{yourOktaDomain}/oauth2/ausTEST", "aud": "api://orders",
+        "cid": "0oaSPATEST", "uid": "00uPARTHTEST", "sub": "Parth.Dubey@firstcitizens.com",
+        "scp": ["openid", "profile", "email", "orders:read", "orders:create"],
+        "permissions": ["orders:read", "orders:create"], "groups": ["Everyone", "Sales"]
+      },
+      "token": { "lifetime": { "expiration": 3600 } },
+      "scopes": { "orders:read": { "id": "scpTEST1", "action": "GRANT" }, "orders:create": { "id": "scpTEST2", "action": "GRANT" } }
+    }
+  }
+}
