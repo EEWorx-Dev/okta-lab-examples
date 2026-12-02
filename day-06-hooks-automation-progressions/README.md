@@ -12,7 +12,7 @@ either one can sit behind the hook Okta calls.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+. No new dependencies.
 
-> This README grows with the code. At this commit it covers **Steps 12 to 12**.
+> This README grows with the code. At this commit it covers **Steps 12 to 13**.
 
 ## How to follow along
 
@@ -56,6 +56,7 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 | Step | What you learn | Files touched | Try it | Expected |
 |---|---|---|---|---|
 | [12](#step-12-event-hook-endpoint-and-the-verification-challenge) | An `@Order(0)` chain for `/okta/**` and Okta's one-time `X-Okta-Verification-Challenge` | `hooks/HooksSecurityConfig`, `hooks/EventHookController` (new), sample payload, `EventHookVerificationTest` | `curl -H 'X-Okta-Verification-Challenge: hello123' localhost:8081/okta/events` | `{"verification":"hello123"}` |
+| [13](#step-13-hook-secret-event-parsing-and-replay-protection) | Constant-time shared-secret check, Okta's event payload, de-duplication by event `uuid` | `hooks/HookSecret`, `HookSecretFilter`, `EventHookPayload`, `EventProcessor`, `HookEventsController` (new), `HooksSecurityConfig`, `application.properties`, 2 new tests | send the sample delivery twice with `Authorization: $HOOK_SECRET` | `200` twice; log says `processed=1`, then `duplicates=2`; no secret: `401` |
 
 ## Step 12: Event hook endpoint and the verification challenge
 
@@ -102,6 +103,61 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/api/orders              
 
 **In Okta:** the hook URL is `https://{publicHost}/okta/events`. Clicking **Verify** sends the `GET` above. Don't
 register an open endpoint in a real org; continue to Step 13 first.
+
+## Step 13: Hook secret, event parsing and replay protection
+
+**Goal:** accept hook calls only from Okta, read the events properly, and survive **at-least-once** delivery.
+
+**What changed**
+
+- `hooks/HookSecret` (new): compares the header Okta sends with `HOOK_SECRET` in **constant time**. Both values are
+  hashed to SHA-256 and compared with `MessageDigest.isEqual`, so neither the matching prefix nor the length leaks
+  through response times. No secret configured means nothing matches (**fail closed**).
+- `hooks/HookSecretFilter` (new): runs in the `/okta/**` chain only and answers `401` before any controller runs. It isn't
+  a `@Component`, because Spring Boot would register a `Filter` bean for every URL. It never logs the secret.
+- `hooks/EventHookPayload` (new): records for Okta's delivery format. Unknown fields are ignored, so new Okta fields don't break it.
+- `hooks/EventProcessor` (new): remembers each event's `uuid` (its System Log eventId) and **skips a second copy**,
+  so a retry or a replay is acknowledged but not processed twice. `LAB_PREFIX` skips other participants' events in the shared org.
+- `hooks/HookEventsController` (new): `GET /api/hooks/events` lists what arrived, newest first. It's under `/api/**`,
+  so it's the Day 5 JWT chain plus `@PreAuthorize("hasAuthority('PERM_admin')")`: FC Admins only.
+- `application.properties`: `app.hooks.secret=${HOOK_SECRET:}`, `app.hooks.header` (default `Authorization`), `app.hooks.lab-prefix=${LAB_PREFIX:}`.
+- Tests: `HookSecretTest` (new, 5), `EventHookProcessingTest` (new, 4); `EventHookVerificationTest` now sends the secret.
+
+```
+Okta  --GET or POST /okta/events, Authorization: <HOOK_SECRET>-->  HookSecretFilter  --no match--> 401
+                                                                         | match
+                                                         EventHookController -> EventProcessor
+                                                                                  seen uuid?  yes -> "duplicate", 200
+                                                                                  other prefix?    -> "skipped",   200
+                                                                                  else             -> "processed", 200
+```
+
+| Id in the payload | Identifies | Use it for |
+|---|---|---|
+| top-level `eventId` | one **delivery** (one POST) | logging and support tickets |
+| `data.events[].uuid` | one **event** (the System Log eventId) | the de-duplication key |
+
+**How to run**
+
+```bash
+export HOOK_SECRET="Basic $(openssl rand -hex 24)"   # the same value goes into Okta; don't echo it in class chat
+export LAB_PREFIX=jd                                 # shared org: only jd-* users
+mvn spring-boot:run
+```
+
+**Curl to try** (or the guide's `tools/simulate-okta-hooks.sh events` with `HOOK_URL=http://localhost:8081/okta/events`)
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Okta-Verification-Challenge: hi' localhost:8081/okta/events   # 401
+curl -s -H "Authorization: $HOOK_SECRET" -H 'X-Okta-Verification-Challenge: hi' localhost:8081/okta/events # {"verification":"hi"}
+for i in 1 2; do curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: $HOOK_SECRET" \
+  -H 'Content-Type: application/json' -d @src/test/resources/okta/event-hook-user-lifecycle.json localhost:8081/okta/events; done
+# the log shows: processed=1 skipped=1, then duplicates=2
+curl -s -H "Authorization: Bearer $ABHI_TOKEN" localhost:8081/api/hooks/events     # FC Admins only
+```
+
+**Exercise:** remove the `seen.add(...)` check and send the delivery twice. Then think about what "process" would mean
+for a real side effect, such as creating an account downstream or sending a welcome email.
 
 ## Okta settings these steps expect
 
