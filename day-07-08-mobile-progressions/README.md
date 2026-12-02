@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 22**.
+> This README grows with the code. At this commit it covers **Steps 18 to 23**.
 
 ## How to follow along
 
@@ -62,6 +62,7 @@ are public clients and prove themselves with PKCE instead.
 | [20](#step-20-call-the-orders-api-with-the-access-token) | 7 | Bearer tokens against the Day 5 resource server, reading 401 vs 403 | `api/OrdersApiClient` (new), `OrdersApiClientTest`, `MainActivity`, layout | GET /whoami, GET /api/orders | `200` with your scopes; `403` without the permission |
 | [21](#step-21-biometric-unlock-of-the-stored-tokens) | 7 | A biometric-gated Keystore key; cancel, lockout, changed biometrics | `auth/BiometricPolicy` (new), `BiometricPolicyTest`, `LabApplication`, `MainActivity` | `requireBiometric=true`, reinstall, reopen | prompt before tokens are read |
 | [22](#step-22-native-sso-token-exchange-end-of-day-7) | 7 | Native SSO: `device_sso`, `device_secret`, token exchange for a second app | `auth/NativeSso` (new), `NativeSsoTest`, `MainActivity` | Native SSO button | app 2 tokens: same `sub`, different `cid`, no prompt |
+| [23](#step-23-refresh-token-rotation-and-reuse-detection) | 8 | Refresh before expiry, one refresh at a time, 401 retry once, reuse detection | `auth/TokenKeeper`, `auth/RefreshTokenReplay` (new), 2 tests, `MainActivity` | Refresh now; 5 at once; reuse the old one | rotated: yes; 1 refresh for 5 callers; `invalid_grant` + `detect_reuse` |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -194,7 +195,39 @@ memory here; a real second app would keep them in its own encrypted storage. In 
 
 **End of Day 7.** Tag your own checkout here if you like: `git tag my-day7-end`.
 
-## Tests at Step 22
+## Day 8: keep it fresh, native MFA, capstone
+
+## Step 23: refresh-token rotation and reuse detection
+
+**What changed.** Lab 8.1 in the app. With **Rotate token after every use**, every refresh returns a new refresh token
+and the old one dies. If an old one ever comes back (grace period 0), Okta assumes it was stolen: it logs
+`app.oauth2.as.token.detect_reuse` and **revokes the whole token family**, so even the newest refresh token fails.
+
+An honest app triggers this most often by refreshing **twice in parallel** with the same refresh token (two API calls
+that both notice the expired token). `auth/TokenKeeper` prevents that and adds the deck's expiry handling:
+
+1. **refresh before expiry:** `accessToken()` refreshes when `exp` is less than 60 s away, instead of waiting for a 401;
+2. **single flight:** one refresh at a time; callers that waited share its result;
+3. **401 = refresh once, retry once,** never a loop (`callWithRetry`);
+4. **`invalid_grant` = stop:** delete the local credential and ask the user to sign in.
+
+API calls now go through the keeper. The screen shows whether each refresh **rotated** the refresh token by comparing
+short SHA-256 fingerprints, never the tokens. `auth/RefreshTokenReplay` is a classroom demo: it sends the previous
+(rotated-out) refresh token to `/v1/token` again, like an attacker with a copy.
+
+**Run it.** In Okta set rotation on {px}-Lab Mobile with grace period **0** and a 5-minute access token (see below).
+Sign in, then:
+
+**Try this.**
+1. **Refresh now** a few times: `rotated: yes` each time.
+2. **5 refreshes at once:** `1 refresh sent to Okta`. (Remove the mutex in `TokenKeeper.refresh` and try again with grace 0: what happens?)
+3. **Demo: reuse the OLD refresh token:** `invalid_grant`. Then **Refresh now:** it fails too, and the app asks you to sign in. Find `detect_reuse` in the System Log (filter `eventType eq "app.oauth2.as.token.detect_reuse"`).
+4. Set the grace period back to 30 s and repeat step 3: the old token is accepted inside the window.
+
+**Tests:** `TokenKeeperTest` (8): fresh token, skew window, 10 concurrent callers = 1 refresh, 401 retry once,
+`invalid_grant`, no refresh token, error mapping, fingerprints. `RefreshTokenReplayTest` (3).
+
+## Tests at Step 23
 
 | Test class | Tests | Covers |
 |---|---|---|
@@ -203,8 +236,10 @@ memory here; a real second app would keep them in its own encrypted storage. In 
 | `OrdersApiClientTest` | 6 | Bearer header, 401/403, no token, network error (Step 20) |
 | `BiometricPolicyTest` | 6 | readiness, cancel, lockout, key invalidated (Step 21) |
 | `NativeSsoTest` | 5 | prechecks, token-exchange form, result (Step 22) |
+| `TokenKeeperTest` | 8 | skew, single flight, 401 retry once, invalid_grant (Step 23) |
+| `RefreshTokenReplayTest` | 3 | reuse-detection demo request (Step 23) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 28 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 39 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -222,6 +257,8 @@ Orders API | 20 | Day 5's resource server, `ordersApiBase=https://api.okta-lab.e
 Native SSO (org feature) | 22 | `device_sso` listed on the server's Scopes tab (trainer checks the org feature) |
 Second native app **{px}-Lab Mobile 2** | 22 | same settings, its own redirect URI; **Token Exchange** grant on **both** apps; same group and sign-on policy |
 Policy rule for Native SSO | 22 | grant types (Advanced) include **Token Exchange**; scopes also allow `device_sso` |
+Refresh token rotation | 23 | {px}-Lab Mobile > General > Refresh Token: **Rotate token after every use**, grace period **0 s** for the demo (back to 30 s after) |
+Token lifetimes | 23 | in the policy rule: access token **5 minutes** for the demo |
 
 ## Device smoke test (trainer)
 
@@ -237,6 +274,9 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 6 | 21 | `requireBiometric=true`, uninstall, install, sign in, reopen | prompt before "Unlocked"; Cancel keeps the tokens |
 7 | 21 | enroll a second fingerprint, reopen | "Biometrics changed"; Reset local tokens; sign in works again |
 8 | 22 | `device_sso` in scopes, sign in, Native SSO | same `sub`, different `cid`, no prompt |
+9 | 23 | Refresh now x3; 5 refreshes at once | rotated: yes; "1 refresh sent to Okta" |
+10 | 23 | Refresh now, Demo: reuse the OLD refresh token, Refresh now | `invalid_grant`, then "Sign in again"; `detect_reuse` in the System Log |
+11 | 23 | wait 5+ minutes, GET /whoami | still `200`: the keeper refreshed first |
 
 ## Where this goes next
 
