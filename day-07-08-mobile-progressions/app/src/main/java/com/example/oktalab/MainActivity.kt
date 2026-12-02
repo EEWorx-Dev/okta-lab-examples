@@ -2,6 +2,7 @@ package com.example.oktalab
 
 import android.os.Bundle
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import androidx.biometric.BiometricManager
 import androidx.appcompat.app.AppCompatActivity
@@ -9,6 +10,8 @@ import androidx.lifecycle.lifecycleScope
 import com.example.oktalab.api.ApiResult
 import com.example.oktalab.api.OrdersApiClient
 import com.example.oktalab.auth.BiometricPolicy
+import com.example.oktalab.auth.DirectAuthClient
+import com.example.oktalab.auth.DirectAuthStep
 import com.example.oktalab.auth.NativeSso
 import com.example.oktalab.auth.RefreshOutcome
 import com.example.oktalab.auth.RefreshTokenReplay
@@ -37,6 +40,7 @@ import kotlinx.serialization.json.JsonObject
  * Step 21: biometric unlock of the stored tokens, with cancel / lockout / changed-biometrics handling.
  * Step 22: Native SSO token exchange for a second app (end of Day 7).
  * Step 23: refresh before expiry with rotation, single-flight refresh, 401 retry, reuse-detection demo.
+ * Step 24: Direct Authentication: password, then Okta Verify push (polling) or a one-time code.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
@@ -65,6 +69,10 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    // Step 24: Direct Authentication state for the current attempt (memory only, never shown).
+    private val directAuth by lazy { DirectAuthClient(BuildConfig.DIRECT_AUTH_BASE_URL, BuildConfig.DIRECT_AUTH_CLIENT_ID) }
+    private var mfaToken: String? = null
+
     // Step 20: the API client asks for a token on every call; since Step 23 that is the keeper.
     private val ordersApi by lazy { OrdersApiClient(config.ordersApiBase, accessToken = { keeper.accessToken() }) }
 
@@ -89,6 +97,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.refreshNow).setOnClickListener { lifecycleScope.launch { show(describe(keeper.refresh())) } }
         findViewById<Button>(R.id.refreshBurst).setOnClickListener { refreshBurst() }
         findViewById<Button>(R.id.replayOld).setOnClickListener { replayOldRefreshToken() }
+        findViewById<Button>(R.id.daPasswordSubmit).setOnClickListener { directAuthPassword() }
+        findViewById<Button>(R.id.daPush).setOnClickListener { directAuthPush() }
+        findViewById<Button>(R.id.daOtpSubmit).setOnClickListener { directAuthOtp() }
         findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
 
         unlock() // reading the stored credential shows the biometric prompt when requireBiometric=true
@@ -233,6 +244,53 @@ class MainActivity : AppCompatActivity() {
             }
             show(result.fold({ it.describe() + "\nNow tap Refresh now: it should fail with invalid_grant." }, { "Replay failed: ${it.message}" }))
         }
+    }
+
+    // Step 24: Direct Authentication. Each button is one call from Lab 8.2's curl script.
+    private fun directAuthPassword() {
+        if (BuildConfig.DIRECT_AUTH_CLIENT_ID.isBlank() || BuildConfig.DIRECT_AUTH_CLIENT_ID.contains("{")) {
+            show("Set directAuthClientId in local.properties ({px}-Lab Direct Auth).")
+            return
+        }
+        val username = findViewById<EditText>(R.id.daUsername).text.toString().trim()
+        val passwordField = findViewById<EditText>(R.id.daPassword)
+        val password = passwordField.text.toString()
+        passwordField.text.clear() // don't keep the password on screen
+        lifecycleScope.launch { handleDirectAuth(directAuth.password(username, password)) }
+    }
+
+    private fun directAuthPush() {
+        val token = mfaToken ?: return show("Enter username and password first.")
+        lifecycleScope.launch {
+            when (val challenge = directAuth.challengePush(token)) {
+                is DirectAuthStep.Challenge -> {
+                    show(challenge.describe())
+                    handleDirectAuth(directAuth.waitForPush(token, challenge) { n -> show(challenge.describe() + "\nStill waiting (poll $n)...") })
+                }
+                else -> handleDirectAuth(challenge)
+            }
+        }
+    }
+
+    private fun directAuthOtp() {
+        val token = mfaToken ?: return show("Enter username and password first.")
+        val field = findViewById<EditText>(R.id.daOtp)
+        val code = field.text.toString().trim()
+        field.text.clear()
+        lifecycleScope.launch { handleDirectAuth(directAuth.otp(token, code)) }
+    }
+
+    private fun handleDirectAuth(step: DirectAuthStep) {
+        when (step) {
+            is DirectAuthStep.MfaRequired -> mfaToken = step.mfaToken
+            is DirectAuthStep.Tokens -> mfaToken = null
+            else -> Unit
+        }
+        val extra = (step as? DirectAuthStep.Tokens)?.tokens?.idToken?.let { idt ->
+            // amr shows how the user authenticated, e.g. "pwd mfa okv" after password + Okta Verify.
+            "\nID token: " + TokenClaims.parse(idt)?.displayLines(listOf("sub", "amr", "auth_time"))?.joinToString(", ")
+        } ?: ""
+        show(step.describe() + extra)
     }
 
     private suspend fun showClaims(credential: Credential) {
