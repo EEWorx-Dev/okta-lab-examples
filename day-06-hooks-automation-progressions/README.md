@@ -12,7 +12,7 @@ either one can sit behind the hook Okta calls.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+. No new dependencies.
 
-> This README grows with the code. At this commit it covers **no Day 6 step yet** (the Day 5 starting point).
+> This README grows with the code. At this commit it covers **Steps 12 to 12**.
 
 ## How to follow along
 
@@ -51,9 +51,57 @@ What you already have, from Day 5:
 
 The Day 5 README explains each of them: [`../day-05-resource-server-progressions/README.md`](../day-05-resource-server-progressions/README.md).
 
-## Day 6 steps
+## Day 6 steps at a glance
 
-Nothing yet: at this commit the folder is the Day 5 final state (Step 11) copied into a new folder. Step 12 is the next commit.
+| Step | What you learn | Files touched | Try it | Expected |
+|---|---|---|---|---|
+| [12](#step-12-event-hook-endpoint-and-the-verification-challenge) | An `@Order(0)` chain for `/okta/**` and Okta's one-time `X-Okta-Verification-Challenge` | `hooks/HooksSecurityConfig`, `hooks/EventHookController` (new), sample payload, `EventHookVerificationTest` | `curl -H 'X-Okta-Verification-Challenge: hello123' localhost:8081/okta/events` | `{"verification":"hello123"}` |
+
+## Step 12: Event hook endpoint and the verification challenge
+
+**Goal:** give Okta a URL it can deliver events to (Lab 6.2), and pass the **one-time verification**.
+
+**What changed**
+
+- `hooks/HooksSecurityConfig` (new): a third filter chain, `@Order(0)`, only for `/okta/**`. Okta doesn't send an
+  OAuth token to a hook, so the JWT chain from Day 5 must not handle these URLs (it would answer `401` to every Okta call).
+  At this step the chain is **open** (`permitAll`). Step 13 closes it.
+- `hooks/EventHookController` (new):
+  - `GET /okta/events` reads `X-Okta-Verification-Challenge` and answers `200 {"verification": "<same value>"}` as JSON.
+    No header gives `400`.
+  - `POST /okta/events` acknowledges with `200` and logs how many events arrived.
+- `src/test/resources/okta/event-hook-user-lifecycle.json` (new): a sample delivery in Okta's format, with one
+  `user.lifecycle.create` and one `user.lifecycle.deactivate` event.
+- `EventHookVerificationTest` (new, 5 tests).
+
+| Order | Chain | Matches | Check |
+|---|---|---|---|
+| `@Order(0)` | `HooksSecurityConfig.hooks` | `/okta/**` | none yet (Step 13: shared secret) |
+| `@Order(1)` | `IntrospectionConfig.introspectionOnly` | `/introspect/**` | Okta introspection (Step 10) |
+| `@Order(2)` | `SecurityConfig.api` | everything else | local JWT (Step 03) |
+
+**Why the challenge exists:** it proves to Okta that whoever runs the URL agreed to receive events, so nobody can point a
+hook at someone else's server. It does **not** authenticate Okta to you: anyone can send a `GET` with that header. That's
+the job of the secret in Step 13 (see the handout `handouts/pkce-event-hooks` on `main`).
+
+**How to run**
+
+```bash
+mvn spring-boot:run          # port 8081
+```
+
+**Curl to try**
+
+```bash
+curl -s -H 'X-Okta-Verification-Challenge: hello123' localhost:8081/okta/events      # {"verification":"hello123"}
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/okta/events                    # 400
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
+  -d @src/test/resources/okta/event-hook-user-lifecycle.json localhost:8081/okta/events   # 200
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/api/orders                     # still 401
+```
+
+**In Okta:** the hook URL is `https://{publicHost}/okta/events`. Clicking **Verify** sends the `GET` above. Don't
+register an open endpoint in a real org; continue to Step 13 first.
 
 ## Okta settings these steps expect
 
