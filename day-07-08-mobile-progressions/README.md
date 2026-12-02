@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 19**.
+> This README grows with the code. At this commit it covers **Steps 18 to 20**.
 
 ## How to follow along
 
@@ -59,6 +59,7 @@ are public clients and prove themselves with PKCE instead.
 |---|---|---|---|---|---|
 | [18](#step-18-empty-kotlin-app-and-checked-configuration) | 7 | Project layout, `local.properties` to `BuildConfig`, failing fast on a bad config | whole skeleton, `config/LabConfig`, `LabConfigTest` | run the app without `local.properties` | a list of what to fix, no crash |
 | [19](#step-19-browser-sign-in-with-pkce-okta-kotlin-sdk) | 7 | Authorization Code + PKCE in a Custom Tab with the Okta SDK, encrypted token storage | `LabApplication` (new), `MainActivity`, `auth/TokenClaims`, `TokenClaimsTest`, manifest, layout, `app/build.gradle.kts` | Sign in, then Show token claims | `aud: api://orders`, your `scp`, `/userinfo` claims |
+| [20](#step-20-call-the-orders-api-with-the-access-token) | 7 | Bearer tokens against the Day 5 resource server, reading 401 vs 403 | `api/OrdersApiClient` (new), `OrdersApiClientTest`, `MainActivity`, layout | GET /whoami, GET /api/orders | `200` with your scopes; `403` without the permission |
 
 Steps 18-22 are Day 7; Steps 23-25 (Day 8) follow.
 
@@ -108,14 +109,39 @@ Steps 18-22 are Day 7; Steps 23-25 (Day 8) follow.
 
 **Tests:** `TokenClaimsTest` (5): claim types, `scp` as array or string, expiry maths, junk input.
 
-## Tests at Step 19
+## Step 20: call the orders API with the access token
+
+**What changed.** `api/OrdersApiClient` sends `Authorization: Bearer <access token>` to the Day 5 orders API
+(`ordersApiBase`, default `https://api.okta-lab.eeworx.dev`) and explains the answer:
+
+| Answer | Meaning | Where Day 5 decided it |
+|---|---|---|
+| `200` | token valid and allowed | Steps 03-08 |
+| `401` + `WWW-Authenticate: Bearer error="invalid_token"` | the token itself was rejected: signature, `iss`, `aud`, `exp` | Step 03 |
+| `403` (`insufficient_scope` or access denied) | valid token, but the scope or the user's permission is missing | Steps 04-08 |
+
+The client asks for the token on every call through a function, so Step 23 can add refresh logic without changing it.
+It reports network errors instead of throwing, and nothing it returns contains the token.
+
+**Run it.** Sign in, then **orders-api: GET /whoami** and **GET /api/orders**.
+
+**Try this.**
+1. `/whoami` shows what the API made of your token: `SCOPE_*`, `PERM_*`, `ROLE_*` (Day 5 Step 09).
+2. Remove `orders:read` from `scopes`, rebuild, sign in again: `/api/orders` now answers `403`, and `/whoami` still works. Why?
+3. Sign in as a user without an orders group (Vishal on Day 5): which call fails, and with which status?
+
+**Tests:** `OrdersApiClientTest` (6), against a MockWebServer: Bearer header, pretty JSON, 401 and 403 parsing,
+no token = no request, network failure.
+
+## Tests at Step 20
 
 | Test class | Tests | Covers |
 |---|---|---|
 | `LabConfigTest` | 6 | config checks (Step 18) |
 | `TokenClaimsTest` | 5 | claim parsing, expiry (Step 19) |
+| `OrdersApiClientTest` | 6 | Bearer header, 401/403, no token, network error (Step 20) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 11 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 17 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -129,6 +155,7 @@ Native app **{px}-Lab Mobile** | 18 | OIDC > Native Application. Grant types **A
 Sign-on policy | 18 | the app's Sign On tab: your {px}-Lab apps policy (Lab 1.2), not the org's phishing-resistant default |
 Authorization server | 18 | the one that issues `aud = api://orders` tokens (the orders API trusts only that issuer). `issuer=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}` |
 Access policy rule | 19 | on that server: a rule covering {px}-Lab Mobile with Authorization Code + Refresh Token, scopes `openid profile email offline_access orders:read` (trainer, if it's the shared orders server) |
+Orders API | 20 | Day 5's resource server, `ordersApiBase=https://api.okta-lab.eeworx.dev`; the user needs an orders group for `/api/orders` (Day 5 `permissions` claim) |
 
 ## Device smoke test (trainer)
 
@@ -140,6 +167,7 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 2 | 19 | Sign in (browser, PKCE) as Sam | Custom Tab opens, returns to the app, "Signed in", refresh token: true |
 3 | 19 | Show token claims | `aud: api://orders`, `cid` = native app, `/userinfo` claims |
 4 | 19 | Sign out, sign in again | Okta asks for the password again |
+5 | 20 | GET /whoami, GET /api/orders | `200` with `SCOPE_orders:read`; `/api/orders` `403` for a user without the permission |
 
 ## Where this goes next
 
