@@ -65,6 +65,8 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 
 This branch also pretty-prints every hook request and response at INFO (`=== HOOK REQUEST ===` / `=== HOOK RESPONSE ===`), with the Authentication header masked. Turn it off with `HOOK_LOG_PAYLOADS=false`. Covered by `HookPayloadLoggingTest`.
 
+A standalone Node.js token inline hook, with the same secret, the same `customerTier` claim and the same request/response logging, lives in [`node-token-hook/`](node-token-hook/). Point Okta at `https://node-hooks.okta-lab.eeworx.dev/okta/token` to try it without touching the Java app.
+
 ## Step 12: Event hook endpoint and the verification challenge
 
 **Goal:** give Okta a URL it can deliver events to (Lab 6.2), and pass the **one-time verification**.

@@ -1,0 +1,9 @@
+{
+  "eventId": "sample-event-id",
+  "eventType": "com.okta.oauth2.tokens.transform",
+  "source": "https://trial-9871328.okta.com/oauth2/aus1aar5e2ue7vQNB698/v1/authorize",
+  "data": {
+    "identity": { "claims": { "sub": "elisha.ebenezer@eeworx.dev", "ver": 1 } },
+    "context": { "user": { "profile": { "login": "elisha.ebenezer@eeworx.dev" } } }
+  }
+}
