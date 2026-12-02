@@ -33,7 +33,9 @@
         <Button android:id="@+id/daPush" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Direct Auth: Okta Verify push" />
         <EditText android:id="@+id/daOtp" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="6-digit code" android:inputType="number" android:autofillHints="smsOTPCode" />
         <Button android:id="@+id/daOtpSubmit" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Direct Auth: verify code" />
-        <Button android:id="@+id/signOut" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sign out" />
+        <!-- Step 25: capstone -->
+        <Button android:id="@+id/signOut" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sign out cleanly (browser + revoke + delete + verify)" />
+        <Button android:id="@+id/capstone" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Capstone checklist" />
 
         <TextView
             android:id="@+id/output"
