@@ -17,6 +17,9 @@
         <!-- Step 20 -->
         <Button android:id="@+id/whoami" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="orders-api: GET /whoami" />
         <Button android:id="@+id/orders" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="orders-api: GET /api/orders" />
+        <!-- Step 21 -->
+        <Button android:id="@+id/unlock" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Unlock stored tokens (biometric)" />
+        <Button android:id="@+id/resetLocal" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Reset local tokens (after key invalidation)" />
         <Button android:id="@+id/signOut" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sign out" />
 
         <TextView

@@ -33,6 +33,10 @@ android {
         buildConfigField("String", "SCOPES", str(local("scopes", "openid profile email offline_access orders:read")))
         buildConfigField("String", "ORDERS_API_BASE", str(local("ordersApiBase", "https://api.okta-lab.eeworx.dev")))
 
+        // Step 21: biometric gate for the stored tokens (Lab 7.3).
+        buildConfigField("boolean", "REQUIRE_BIOMETRIC", local("requireBiometric", "false"))
+        buildConfigField("int", "BIOMETRIC_TIMEOUT_SECONDS", local("biometricTimeoutSeconds", "0"))
+
         // Step 19: web-authentication-ui registers the redirect activity for this scheme (com.example.oktalab).
         manifestPlaceholders["webAuthenticationRedirectScheme"] = signInRedirectUri.substringBefore(":")
     }
@@ -59,6 +63,7 @@ dependencies {
 
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+    implementation("androidx.biometric:biometric:1.4.0-alpha07") // Step 21; same version the SDK builds against
 
     // JVM unit tests (no emulator): sh gradlew testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
