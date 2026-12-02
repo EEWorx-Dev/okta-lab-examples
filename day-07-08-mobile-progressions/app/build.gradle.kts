@@ -54,9 +54,13 @@ dependencies {
     implementation("com.okta.kotlin:web-authentication-ui")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0") // reading claims
 
+    // Step 20: plain OkHttp for the orders API (the same version the Okta SDK already pulls in).
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
+
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
 
     // JVM unit tests (no emulator): sh gradlew testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.4.0") // Step 20: fake orders API in tests
 }
