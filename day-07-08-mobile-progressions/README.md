@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 23**.
+> This README grows with the code. At this commit it covers **Steps 18 to 24**.
 
 ## How to follow along
 
@@ -63,6 +63,7 @@ are public clients and prove themselves with PKCE instead.
 | [21](#step-21-biometric-unlock-of-the-stored-tokens) | 7 | A biometric-gated Keystore key; cancel, lockout, changed biometrics | `auth/BiometricPolicy` (new), `BiometricPolicyTest`, `LabApplication`, `MainActivity` | `requireBiometric=true`, reinstall, reopen | prompt before tokens are read |
 | [22](#step-22-native-sso-token-exchange-end-of-day-7) | 7 | Native SSO: `device_sso`, `device_secret`, token exchange for a second app | `auth/NativeSso` (new), `NativeSsoTest`, `MainActivity` | Native SSO button | app 2 tokens: same `sub`, different `cid`, no prompt |
 | [23](#step-23-refresh-token-rotation-and-reuse-detection) | 8 | Refresh before expiry, one refresh at a time, 401 retry once, reuse detection | `auth/TokenKeeper`, `auth/RefreshTokenReplay` (new), 2 tests, `MainActivity` | Refresh now; 5 at once; reuse the old one | rotated: yes; 1 refresh for 5 callers; `invalid_grant` + `detect_reuse` |
+| [24](#step-24-native-mfa-with-direct-authentication) | 8 | Your own sign-in screen: password, `mfa_required`, Okta Verify push polling, OTP | `auth/DirectAuthClient` (new), `DirectAuthClientTest`, `MainActivity`, layout | password, then Push | `mfa_required`, then tokens with `amr` containing `mfa` |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -227,7 +228,39 @@ Sign in, then:
 **Tests:** `TokenKeeperTest` (8): fresh token, skew window, 10 concurrent callers = 1 refresh, 401 retry once,
 `invalid_grant`, no refresh token, error mapping, fingerprints. `RefreshTokenReplayTest` (3).
 
-## Tests at Step 23
+## Step 24: native MFA with Direct Authentication
+
+**What changed.** Lab 8.2 in the app: your **own** sign-in screen, no browser. `auth/DirectAuthClient` makes the same
+calls as the lab's curl, on the **org** authorization server (`https://{yourOktaDomain}/oauth2/v1/...`) with its own
+native app ({px}-Lab Direct Auth):
+
+| Button | Request | Typical answer |
+|---|---|---|
+| Direct Auth: password | `POST /v1/token grant_type=password` | `403 mfa_required` + `mfa_token` (or tokens straight away with a password-only policy) |
+| Direct Auth: Okta Verify push | `POST /v1/challenge channel_hint=push`, then poll `grant_type=http://auth0.com/oauth/grant-type/mfa-oob` | `oob_code` + `interval`; `authorization_pending` until you approve; then tokens |
+| Direct Auth: verify code | `POST /v1/token grant_type=http://auth0.com/oauth/grant-type/mfa-otp` | tokens, or `invalid_grant` for a wrong code |
+
+Polling waits `interval` seconds, adds 5 s on `slow_down`, and gives up when the challenge expires. If Okta shows a
+number challenge, the screen tells you which number to pick (`binding_code`). The password field is cleared after
+sending, and `TokenSet` / `MfaRequired` have redacted `toString()`s so tokens can't leak into logs.
+The ID token's `amr` shows how you signed in (for example `pwd mfa okv`).
+
+Compare with Step 19: here **your app** handles the password and every MFA screen, and a new authenticator means new
+app code. The browser redirect gets all of that, plus passkeys and policy changes, for free. That trade-off is the
+Lab 8.2 stretch question. The SDK module `com.okta.kotlin:okta-direct-auth` (1.1.0 in BOM 3.2.0) wraps the same protocol.
+
+**Run it.** Set `directAuthClientId`. Enter Sam's username and password, tap **password**, then **Okta Verify push**
+and approve on the phone (or type a code and tap **verify code**).
+
+**Try this.**
+1. With an app sign-in policy that is password-only, the password call returns tokens directly. With Password + Another factor you get `mfa_required`.
+2. A user with no enrolled second factor gets `invalid_grant ... denied by sign on policy` instead of `mfa_required`.
+3. Wait without approving: watch `authorization_pending`, then the expiry.
+
+**Tests:** `DirectAuthClientTest` (7), against a MockWebServer: mfa_required, push + 2 pending polls + tokens,
+slow_down back-off, expiry, OTP success and failure, the policy-denial hint, non-JSON answers.
+
+## Tests at Step 24
 
 | Test class | Tests | Covers |
 |---|---|---|
@@ -238,8 +271,9 @@ Sign in, then:
 | `NativeSsoTest` | 5 | prechecks, token-exchange form, result (Step 22) |
 | `TokenKeeperTest` | 8 | skew, single flight, 401 retry once, invalid_grant (Step 23) |
 | `RefreshTokenReplayTest` | 3 | reuse-detection demo request (Step 23) |
+| `DirectAuthClientTest` | 7 | mfa_required, push polling, slow_down, expiry, OTP (Step 24) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 39 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 46 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -259,6 +293,8 @@ Second native app **{px}-Lab Mobile 2** | 22 | same settings, its own redirect U
 Policy rule for Native SSO | 22 | grant types (Advanced) include **Token Exchange**; scopes also allow `device_sso` |
 Refresh token rotation | 23 | {px}-Lab Mobile > General > Refresh Token: **Rotate token after every use**, grace period **0 s** for the demo (back to 30 s after) |
 Token lifetimes | 23 | in the policy rule: access token **5 minutes** for the demo |
+Direct Auth app **{px}-Lab Direct Auth** | 24 | Native app; Grant type > Advanced: **Resource Owner Password**, **MFA OOB**, **MFA OTP** (Super Admin: trainer ticks them in the shared org). Assign {px}-Sales. Used on the **org** server `/oauth2/v1` |
+Direct Auth sign-on policy | 24 | app sign-in policy {px}-Lab Direct Auth MFA: Password + Another factor; user enrolled in Okta Verify (Lab 3.2) |
 
 ## Device smoke test (trainer)
 
@@ -277,6 +313,8 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 9 | 23 | Refresh now x3; 5 refreshes at once | rotated: yes; "1 refresh sent to Okta" |
 10 | 23 | Refresh now, Demo: reuse the OLD refresh token, Refresh now | `invalid_grant`, then "Sign in again"; `detect_reuse` in the System Log |
 11 | 23 | wait 5+ minutes, GET /whoami | still `200`: the keeper refreshed first |
+12 | 24 | Direct Auth: password, then push; approve | `mfa_required`, number challenge if shown, then tokens with `amr` incl. `mfa` |
+13 | 24 | Direct Auth: password, then a wrong code | `invalid_grant` |
 
 ## Where this goes next
 

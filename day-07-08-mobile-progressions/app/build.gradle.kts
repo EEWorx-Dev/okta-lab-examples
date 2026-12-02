@@ -41,6 +41,10 @@ android {
         buildConfigField("String", "SSO2_CLIENT_ID", str(local("sso2ClientId")))
         buildConfigField("String", "AUDIENCE", str(local("audience", "api://orders")))
 
+        // Step 24: Direct Authentication (Lab 8.2) on the org authorization server, with its own native app.
+        buildConfigField("String", "DIRECT_AUTH_BASE_URL", str(local("directAuthBaseUrl", local("issuer").substringBefore("/oauth2/") + "/oauth2")))
+        buildConfigField("String", "DIRECT_AUTH_CLIENT_ID", str(local("directAuthClientId")))
+
         // Step 19: web-authentication-ui registers the redirect activity for this scheme (com.example.oktalab).
         manifestPlaceholders["webAuthenticationRedirectScheme"] = signInRedirectUri.substringBefore(":")
     }
