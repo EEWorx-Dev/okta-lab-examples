@@ -1,6 +1,7 @@
 package com.example.oktalab
 
 import android.app.Application
+import androidx.biometric.BiometricPrompt
 import com.example.oktalab.config.LabConfig
 import com.okta.authfoundation.AuthFoundation
 import com.okta.authfoundation.client.OAuth2ClientBuilder
@@ -14,6 +15,7 @@ import com.okta.authfoundation.credential.kmp.storage.createTokenDatabase
 /**
  * Step 19: Okta setup, same pattern as ../day07-android-signin and the SDK's SampleApplication.kt
  * (Kotlin Multiplatform "kmp" APIs of okta-mobile-kotlin, BOM 3.2.0).
+ * Step 21: with requireBiometric=true the token key is biometric-gated (Lab 7.3).
  */
 class LabApplication : Application() {
     companion object {
@@ -31,10 +33,34 @@ class LabApplication : Application() {
             ).getOrThrow()
         }
 
+        /**
+         * Step 21: the Keystore key that encrypts the tokens. With requireBiometric=true it can only be used after
+         * a fingerprint/face check; biometricTimeoutSeconds=0 means a prompt for every read (auth-per-use).
+         * The key is created once: uninstall the app after changing these settings.
+         */
+        private val encryptionHandler: AndroidTokenEncryptionHandler by lazy {
+            if (BuildConfig.REQUIRE_BIOMETRIC) {
+                AndroidTokenEncryptionHandler(
+                    requireBiometric = true,
+                    userAuthenticationTimeout = BuildConfig.BIOMETRIC_TIMEOUT_SECONDS,
+                    promptInfo = BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Okta Lab")
+                        .setSubtitle("Unlock your stored tokens")
+                        .setNegativeButtonText("Cancel")
+                        .build()
+                )
+            } else {
+                AndroidTokenEncryptionHandler()
+            }
+        }
+
+        private val database by lazy { createTokenDatabase(instance) }
+
+        /** Encrypted token rows (Room). Kept so Step 21 can delete rows whose key was invalidated. */
+        val storage: RoomTokenStorage by lazy { RoomTokenStorage(database, encryptionHandler, client.configuration) }
+
         /** Tokens are encrypted with an Android Keystore key and kept in a Room database. */
         val credentials: TokenCredentialManager by lazy {
-            val database = createTokenDatabase(instance)
-            val storage = RoomTokenStorage(database, AndroidTokenEncryptionHandler(), client.configuration)
             TokenCredentialManager(client, storage, RoomDefaultCredentialIdStore(database))
         }
     }
