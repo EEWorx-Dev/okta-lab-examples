@@ -1,0 +1,13 @@
+# Copy to local.properties (git-ignored) and fill in your values. Android Studio adds sdk.dir itself.
+# Never commit local.properties: it holds your org's values. There is no client secret anywhere
+# in this app (native apps are public clients).
+
+# Step 18+: your native app ({px}-Lab Mobile) and the authorization server that issues api://orders tokens.
+issuer=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}
+clientId={MOBILE_CLIENT_ID}
+signInRedirectUri=com.example.oktalab:/login
+signOutRedirectUri=com.example.oktalab:/logout
+scopes=openid profile email offline_access orders:read
+
+# Step 20+: the Day 5 orders API.
+ordersApiBase=https://api.okta-lab.eeworx.dev
