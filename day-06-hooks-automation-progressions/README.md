@@ -57,6 +57,7 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 |---|---|---|---|---|
 | [12](#step-12-event-hook-endpoint-and-the-verification-challenge) | An `@Order(0)` chain for `/okta/**` and Okta's one-time `X-Okta-Verification-Challenge` | `hooks/HooksSecurityConfig`, `hooks/EventHookController` (new), sample payload, `EventHookVerificationTest` | `curl -H 'X-Okta-Verification-Challenge: hello123' localhost:8081/okta/events` | `{"verification":"hello123"}` |
 | [13](#step-13-hook-secret-event-parsing-and-replay-protection) | Constant-time shared-secret check, Okta's event payload, de-duplication by event `uuid` | `hooks/HookSecret`, `HookSecretFilter`, `EventHookPayload`, `EventProcessor`, `HookEventsController` (new), `HooksSecurityConfig`, `application.properties`, 2 new tests | send the sample delivery twice with `Authorization: $HOOK_SECRET` | `200` twice; log says `processed=1`, then `duplicates=2`; no secret: `401` |
+| [13b](#step-13b-event-hook-does-real-work-offboarding-and-onboarding) | The event hook does real work: deactivate/suspend blocks the user at the API even with a valid token, activate unblocks, create provisions a default tier record | `hooks/BlockedUsers`, `BlockedUserFilter`, `CustomerTierDirectory` (new), `EventProcessor`, `SecurityConfig`, `Order`, `OrdersController`, `HookEventsController`, 3 sample payloads, `OffboardingOnboardingTest` | send `event-hook-deactivate.json`, then call `/api/orders` with that user's token | `403 user_blocked`; after `event-hook-activate.json`: `200` |
 
 ## Step 12: Event hook endpoint and the verification challenge
 
@@ -158,6 +159,68 @@ curl -s -H "Authorization: Bearer $ABHI_TOKEN" localhost:8081/api/hooks/events  
 
 **Exercise:** remove the `seen.add(...)` check and send the delivery twice. Then think about what "process" would mean
 for a real side effect, such as creating an account downstream or sending a welcome email.
+
+## Step 13b: event hook does real work (offboarding and onboarding)
+
+**Goal:** until now the event hook only *recorded* events. Now it acts on three of them, which is what an event hook is for.
+
+**The gap this closes.** An access token is a signed JWT. The API checks it locally (signature, `exp`) and never asks
+Okta again, so when you **deactivate or suspend** a user in Okta, their token keeps working **until it expires**.
+You can't recall a JWT. What you can do is keep your own list and let Okta's event hook update it the moment the
+admin clicks Deactivate. That is the whole idea: *the token says who they were; the event says whether they still may.*
+
+| Okta event (`eventType`) | What the app does | `Handled.outcome` shown by `GET /api/hooks/events` |
+|---|---|---|
+| `user.lifecycle.deactivate`, `user.lifecycle.suspend` | add the user to `BlockedUsers` (by login **and** Okta id) | `blocked` (or `already-blocked`) |
+| `user.lifecycle.activate`, `reactivate`, `unsuspend` | remove the user from `BlockedUsers` | `unblocked` (or `was-not-blocked`) |
+| `user.lifecycle.create` | write a default tier (`silver`, `NEW_USER_TIER`) into `CustomerTierDirectory` unless the user already has one | `provisioned` (or `already-provisioned`) |
+| anything else | just recorded | `processed` |
+
+An event whose `outcome.result` is not `SUCCESS` changes nothing (`ignored (FAILURE)`). Duplicate-skip and the `LAB_PREFIX`
+filter from Step 13 still run first, so a replayed deactivate is not applied twice and other participants' users are untouched.
+
+**What changed**
+
+- `hooks/BlockedUsers` (new): the blocked list, in memory (a restart forgets it; a real service uses its database or a shared cache).
+- `hooks/BlockedUserFilter` (new): after the bearer token is validated, any `/api/orders/**` call (including `POST /api/orders/express`
+  from Step 15) by a blocked user gets **`403 {"error":"user_blocked"}`**. 403, not 401: the token is fine, the user is no longer allowed.
+  It matches the token's `sub` (the Okta login), and the `preferred_username` / `uid` / `login` claims if present.
+- `Order` has a new `locked` flag; `GET /api/orders` sets it to `true` for orders created by a blocked user, so the UI can grey them out.
+- `hooks/CustomerTierDirectory` (new): the "external system" of tier records. Step 14 loads a seed CSV into it and the token hook reads it,
+  so a user provisioned here gets their tier in the very first token.
+- `hooks/EventProcessor`: the `act(...)` method that does the table above. `GET /api/hooks/blocked` (FC Admins) lists who is blocked.
+- Tests: `OffboardingOnboardingTest` (new, 13): deactivate/suspend block, unblock, locked orders, Okta failure ignored, replay skipped,
+  block by Okta id, provisioning never overwrites a tier, admin-only list, and the three sample payloads below.
+
+**How to run** (same as Step 13)
+
+```bash
+export HOOK_SECRET="Basic $(openssl rand -hex 24)"; export LAB_PREFIX=jd   # LAB_PREFIX empty = handle every user
+mvn spring-boot:run
+```
+
+**Curl demo** with the sample payloads (the sample user is `jd-leaver@example.com`)
+
+```bash
+H="Authorization: $HOOK_SECRET"; J='Content-Type: application/json'; P=src/test/resources/okta
+curl -s -H "Authorization: Bearer $LEAVER_TOKEN" -o /dev/null -w '%{http_code}\n' localhost:8081/api/orders       # 200: still employed
+curl -s -H "$H" -H "$J" -d @$P/event-hook-deactivate.json -o /dev/null -w '%{http_code}\n' localhost:8081/okta/events   # 200
+curl -s -H "Authorization: Bearer $LEAVER_TOKEN" localhost:8081/api/orders                                       # 403 {"error":"user_blocked",...}  same token!
+curl -s -H "Authorization: Bearer $ABHI_TOKEN" localhost:8081/api/hooks/events | head -c 300                     # outcome "blocked"
+curl -s -H "Authorization: Bearer $ABHI_TOKEN" localhost:8081/api/hooks/blocked                                  # [{"login":"jd-leaver@example.com",...}]
+curl -s -H "$H" -H "$J" -d @$P/event-hook-activate.json -o /dev/null -w '%{http_code}\n' localhost:8081/okta/events   # 200: back in
+curl -s -H "Authorization: Bearer $LEAVER_TOKEN" -o /dev/null -w '%{http_code}\n' localhost:8081/api/orders       # 200 again
+curl -s -H "$H" -H "$J" -d @$P/event-hook-create.json localhost:8081/okta/events                                 # outcome "provisioned"
+```
+
+(`$LEAVER_TOKEN` is any valid access token for `jd-leaver@example.com`; without a real one, `mvn test -Dtest=OffboardingOnboardingTest` runs the same story.)
+
+**Good to know:** this protects *this* API only. Other systems that accepted the token keep honouring it until it expires, so also keep
+access tokens short and revoke the refresh token (Day 5). Event hooks are at-least-once and not ordered: a late `activate` can arrive
+after a newer `deactivate`, so a production service compares the event `published` time before it flips the state.
+
+**Exercise:** deactivate the user in your Okta org while the SPA is signed in. How long until the API refuses them? (Instantly, once the hook delivers.) Then
+turn the hook off and try again: the old token keeps working until `exp`.
 
 ## Okta settings these steps expect
 
