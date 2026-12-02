@@ -1,0 +1,11 @@
+#!/bin/sh
+# Gradle wrapper for this folder. It reuses the wrapper of ../day07-android-signin (same Gradle 9.6.1),
+# so this tutorial folder doesn't need its own binary gradle-wrapper.jar.
+#   sh gradlew assembleDebug testDebugUnitTest      (or chmod +x gradlew once, then ./gradlew ...)
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+WRAPPER="$HERE/../day07-android-signin/gradlew"
+if [ ! -f "$WRAPPER" ]; then
+    echo "Expected the shared Gradle wrapper at $WRAPPER (it ships with this repository)." >&2
+    exit 1
+fi
+exec sh "$WRAPPER" -p "$HERE" "$@"
