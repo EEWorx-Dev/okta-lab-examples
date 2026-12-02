@@ -35,13 +35,19 @@ public class HooksSecurityConfig {
     @Order(0)
     SecurityFilterChain hooks(HttpSecurity http,
                               @Value("${app.hooks.secret:}") String secret,
-                              @Value("${app.hooks.header:Authorization}") String header) throws Exception {
+                              @Value("${app.hooks.header:Authorization}") String header,
+                              @Value("${app.hooks.log-payloads:true}") boolean logPayloads) throws Exception {
         HookSecret hookSecret = new HookSecret(secret);
         if (!hookSecret.isConfigured()) {
             LoggerFactory.getLogger(HooksSecurityConfig.class).warn("HOOK_SECRET is not set: /okta/** will answer 401");
         }
         http.securityMatcher("/okta/**")
-            .addFilterBefore(new HookSecretFilter(hookSecret, header), AuthorizationFilter.class)
+            .addFilterBefore(new HookSecretFilter(hookSecret, header), AuthorizationFilter.class);
+        if (logPayloads) {
+            // wraps the request/response so both 401s and 200s are logged; secret header is masked
+            http.addFilterBefore(new HookPayloadLoggingFilter(header, secret), HookSecretFilter.class);
+        }
+        http
             .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf(csrf -> csrf.disable());   // Okta POSTs JSON server-to-server: no browser, no cookies, no CSRF

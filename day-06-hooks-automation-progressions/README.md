@@ -63,6 +63,8 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 | [16](#step-16-system-log-reader-with-a-filter-and-pagination) | `GET /api/v1/logs`: SCIM filter, bounded query, `Link rel="next"` pagination, Okta errors | `ops/SystemLogClient`, `OktaApi`, `OktaApiException`, `SystemLogCommand` (new), `OrdersApiApplication`, security configs, `FakeOkta` + 2 tests | `java -jar target/*.jar --app.mode=syslog --filter='eventType sw "user.lifecycle"' --hours=24` | one line per event, then `N of M event(s) shown ..., P page(s)` |
 | [17](#step-17-bulk-provisioning-idempotent-rate-limit-safe-auditable) | Idempotent CSV provisioning, `X-Rate-Limit-*` handling with backoff and jitter, a JSONL audit trail, dry run by default | `ops/RateLimitedOkta`, `BulkProvisioner`, `AuditLog`, `BulkProvisionCommand` (new), `sample-data/new-hires.csv`, `BulkProvisionerTest` | `java -jar target/*.jar --app.mode=provision --apply --okta-domain=http://localhost:9000 --group-id=00gSALES`, twice | 1st: `created=5` with `429` retries; 2nd: `existing=5 created=0` |
 
+This branch also pretty-prints every hook request and response at INFO (`=== HOOK REQUEST ===` / `=== HOOK RESPONSE ===`), with the Authentication header masked. Turn it off with `HOOK_LOG_PAYLOADS=false`. Covered by `HookPayloadLoggingTest`.
+
 ## Step 12: Event hook endpoint and the verification challenge
 
 **Goal:** give Okta a URL it can deliver events to (Lab 6.2), and pass the **one-time verification**.
@@ -454,9 +456,10 @@ Then verify with Step 16: `--app.mode=syslog --filter='eventType eq "user.lifecy
 | `CustomerTierTest` | 8 | `@PreAuthorize` with `TIER_*`, missing claim fails closed (Step 15) |
 | `SystemLogClientTest` / `SystemLogCommandTest` | 8 + 1 | filter, `Link` pagination, errors, no-web command mode (Step 16) |
 | `BulkProvisionerTest` | 10 | dry run, re-run, 429/5xx, low-water pause, bad row, audit, encoding (Step 17) |
+| `HookPayloadLoggingTest` | 3 | pretty-printed request/response logs, secret header masked, 401s still logged |
 | Day 5 classes (unchanged) | 89 | Steps 01-11 |
 
-**Run:** `mvn verify`. The expected result is 150 tests, 0 failures, and no Okta calls.
+**Run:** `mvn verify`. The expected result is 155 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
