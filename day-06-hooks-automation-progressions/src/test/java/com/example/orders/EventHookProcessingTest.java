@@ -37,11 +37,13 @@ class EventHookProcessingTest {
 
     @Autowired MockMvc mvc;
     @Autowired EventProcessor processor;
+    @Autowired com.example.orders.hooks.BlockedUsers blocked;
     @MockitoBean JwtDecoder jwtDecoder;
 
     @BeforeEach
     void reset() {
         processor.clear();
+        blocked.clear();
     }
 
     static MockHttpServletRequestBuilder delivery() throws Exception {
@@ -57,7 +59,7 @@ class EventHookProcessingTest {
             .andExpect(jsonPath("$", hasSize(2)))
             .andExpect(jsonPath("$[1].eventType").value("user.lifecycle.create"))
             .andExpect(jsonPath("$[1].targets").value("jd-hook.tester@example.com"))
-            .andExpect(jsonPath("$[1].outcome").value("processed"))
+            .andExpect(jsonPath("$[1].outcome").value("provisioned"))   // Step 13b: create = onboarding
             .andExpect(jsonPath("$[0].eventType").value("user.lifecycle.deactivate"))
             .andExpect(jsonPath("$[0].outcome").value("skipped"));
     }

@@ -1,5 +1,6 @@
 package com.example.orders;
 
+import com.example.orders.hooks.BlockedUsers;
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
@@ -21,9 +22,11 @@ public class OrdersController {
     }
 
     private final OrderStore store;
+    private final BlockedUsers blocked;
 
-    public OrdersController(OrderStore store) {
+    public OrdersController(OrderStore store, BlockedUsers blocked) {
         this.store = store;
+        this.blocked = blocked;
     }
 
     @GetMapping("/healthz")
@@ -35,7 +38,8 @@ public class OrdersController {
     @GetMapping("/api/orders")
     @PreAuthorize("hasAuthority('PERM_orders:read')")
     public List<Order> list() {
-        return store.all();
+        // Step 13b: an order is "locked" while its creator's account is deactivated/suspended.
+        return store.all().stream().map(o -> o.withLocked(blocked.isBlocked(o.createdBy()))).toList();
     }
 
     @PostMapping("/api/orders")

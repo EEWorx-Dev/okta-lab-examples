@@ -1,0 +1,38 @@
+{
+  "eventType": "com.okta.event_hook",
+  "eventTypeVersion": "1.0",
+  "cloudEventsVersion": "0.1",
+  "source": "https://{yourOktaDomain}/api/v1/eventHooks/whoEventHookTEST",
+  "eventId": "c1",
+  "eventTime": "2026-12-02T04:30:01.000Z",
+  "contentType": "application/json",
+  "data": {
+    "events": [
+      {
+        "uuid": "7a1c0e10-c0b3-11f1-9a2b-0b1c2d3e4f60",
+        "published": "2026-12-02T04:30:00.500Z",
+        "eventType": "user.lifecycle.deactivate",
+        "version": "0",
+        "displayMessage": "Deactivate Okta user",
+        "severity": "INFO",
+        "actor": {
+          "id": "00uADMINTEST",
+          "type": "User",
+          "alternateId": "trainer@example.com",
+          "displayName": "Lab Trainer"
+        },
+        "outcome": {
+          "result": "SUCCESS"
+        },
+        "target": [
+          {
+            "id": "00uLEAVER001",
+            "type": "User",
+            "alternateId": "jd-leaver@example.com",
+            "displayName": "Leaver Demo"
+          }
+        ]
+      }
+    ]
+  }
+}
