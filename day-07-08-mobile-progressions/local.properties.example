@@ -17,3 +17,8 @@ ordersApiBase=https://api.okta-lab.eeworx.dev
 requireBiometric=false
 # 0 = prompt on every read (auth-per-use); 5 = one prompt unlocks reads for 5 seconds.
 biometricTimeoutSeconds=0
+
+# Step 22 (Lab 7.4): Native SSO. Add device_sso to scopes above (scopes=openid profile email offline_access
+# orders:read device_sso), and set the client ID of a second native app ({px}-Lab Mobile 2).
+sso2ClientId={MOBILE2_CLIENT_ID}
+audience=api://orders
