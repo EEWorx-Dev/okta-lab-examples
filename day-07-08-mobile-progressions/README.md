@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 24**.
+> This README grows with the code. At this commit it covers **Steps 18 to 25**.
 
 ## How to follow along
 
@@ -64,6 +64,7 @@ are public clients and prove themselves with PKCE instead.
 | [22](#step-22-native-sso-token-exchange-end-of-day-7) | 7 | Native SSO: `device_sso`, `device_secret`, token exchange for a second app | `auth/NativeSso` (new), `NativeSsoTest`, `MainActivity` | Native SSO button | app 2 tokens: same `sub`, different `cid`, no prompt |
 | [23](#step-23-refresh-token-rotation-and-reuse-detection) | 8 | Refresh before expiry, one refresh at a time, 401 retry once, reuse detection | `auth/TokenKeeper`, `auth/RefreshTokenReplay` (new), 2 tests, `MainActivity` | Refresh now; 5 at once; reuse the old one | rotated: yes; 1 refresh for 5 callers; `invalid_grant` + `detect_reuse` |
 | [24](#step-24-native-mfa-with-direct-authentication) | 8 | Your own sign-in screen: password, `mfa_required`, Okta Verify push polling, OTP | `auth/DirectAuthClient` (new), `DirectAuthClientTest`, `MainActivity`, layout | password, then Push | `mfa_required`, then tokens with `amr` containing `mfa` |
+| [25](#step-25-capstone-wiring-and-the-web-alternative-firstbank) | 8 | The capstone end to end; an ordered, verified sign-out; the web alternative | `auth/Capstone` (new), `CapstoneTest`, `MainActivity`, layout | Capstone checklist, Sign out cleanly | 6 boxes ticked; next launch shows Signed out |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -260,7 +261,55 @@ and approve on the phone (or type a code and tap **verify code**).
 **Tests:** `DirectAuthClientTest` (7), against a MockWebServer: mfa_required, push + 2 pending polls + tokens,
 slow_down back-off, expiry, OTP success and failure, the policy-denial hint, non-JSON answers.
 
-## Tests at Step 24
+## Step 25: capstone wiring and the web alternative (FirstBank)
+
+**What changed.** Lab 8.3, wired together. **Capstone checklist** ticks each part from what the app has really seen:
+
+1. sign in with PKCE (Step 19); 2. lock it with `requireBiometric=true` (Step 21); 3. keep it fresh: a refresh rotated
+the refresh token (Step 23); 4. pass MFA: the ID token's `amr` contains `mfa`; 5. use it: orders-api answered `200`
+(Step 20); 6. sign out cleanly.
+
+**Sign out cleanly** is now `auth/SignOutPlan`, three different things in a fixed order, then a check:
+
+| Order | Step | If you skip it |
+|---|---|---|
+| 1 | end the Okta browser session (`logoutOfBrowser`, needs the ID token) | next sign-in is silent SSO, no password |
+| 2 | revoke the refresh token at Okta | a copied refresh token keeps working |
+| 3 | delete the local credential (always runs, even if 1 or 2 failed) | the app still looks signed in |
+| 4 | verify that no credential is stored | you only *think* you signed out |
+
+For the capstone's MFA part (guide step 5), make the app sign-in policy of {px}-Lab Mobile require
+**Password + Another factor** and finish it in the Custom Tab with Okta Verify; Direct Authentication (Step 24) is the
+native alternative.
+
+**Run it.** Set `requireBiometric=true` (uninstall first), a 5-minute access token and rotation as in Step 23, then do
+the six items in order and open **Capstone checklist**. Close and reopen the app after signing out: it shows Signed out.
+
+**Debug round (guide step 7).** Your partner changes one thing (a redirect URI, an assignment, a scope, an
+access-policy rule). Each step of this app reports the Okta error instead of failing silently: read it, then the System Log.
+
+**Tests:** `CapstoneTest` (6): order of the sign-out steps, local delete despite Okta failures, skipped steps,
+exceptions, verification, the checklist.
+
+### Not on Android? The web capstone: FirstBank (embedded login + passkeys)
+
+The same "build your own sign-in" choice exists on the web. **FirstBank** is a white-label banking web app on its own
+domain, **https://fb.eeworx.dev**, that signs users in with an **embedded login** (its own screens on the Okta Identity
+Engine SDK instead of redirecting to Okta) and supports **passkeys**. Its code is on the branch
+[`add-day06-bank-embedded`](https://github.com/EEWorx-Dev/okta-lab-examples/tree/add-day06-bank-embedded/day06-bank-embedded)
+(folder `day06-bank-embedded`; the branch name predates the move to Day 8).
+
+| Capstone item | Android (this folder) | FirstBank (web) |
+|---|---|---|
+| Sign in | browser redirect + PKCE (Step 19), or Direct Auth (Step 24) | embedded login on the Identity Engine SDK |
+| Pass MFA | Okta Verify in the Custom Tab, or Direct Auth push/OTP | Okta Verify or a passkey on the bank's own domain |
+| Lock it / keep it fresh | biometric key (Step 21), rotation (Step 23) | session + token refresh in the web app |
+| Sign out cleanly | `SignOutPlan` (Step 25) | end the Okta session, revoke, clear the app session |
+
+Pick either for the capstone presentation: the questions are the same (who draws the sign-in screens, where the tokens
+live, how they stay fresh, and what "signed out" really means).
+
+## Tests at Step 25
 
 | Test class | Tests | Covers |
 |---|---|---|
@@ -272,8 +321,9 @@ slow_down back-off, expiry, OTP success and failure, the policy-denial hint, non
 | `TokenKeeperTest` | 8 | skew, single flight, 401 retry once, invalid_grant (Step 23) |
 | `RefreshTokenReplayTest` | 3 | reuse-detection demo request (Step 23) |
 | `DirectAuthClientTest` | 7 | mfa_required, push polling, slow_down, expiry, OTP (Step 24) |
+| `CapstoneTest` | 6 | sign-out order, verification, checklist (Step 25) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 46 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 52 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -295,6 +345,7 @@ Refresh token rotation | 23 | {px}-Lab Mobile > General > Refresh Token: **Rotat
 Token lifetimes | 23 | in the policy rule: access token **5 minutes** for the demo |
 Direct Auth app **{px}-Lab Direct Auth** | 24 | Native app; Grant type > Advanced: **Resource Owner Password**, **MFA OOB**, **MFA OTP** (Super Admin: trainer ticks them in the shared org). Assign {px}-Sales. Used on the **org** server `/oauth2/v1` |
 Direct Auth sign-on policy | 24 | app sign-in policy {px}-Lab Direct Auth MFA: Password + Another factor; user enrolled in Okta Verify (Lab 3.2) |
+Capstone MFA | 25 | {px}-Lab Mobile's app sign-in policy: Password + Another factor (completed in the Custom Tab with Okta Verify) |
 
 ## Device smoke test (trainer)
 
@@ -315,6 +366,8 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 11 | 23 | wait 5+ minutes, GET /whoami | still `200`: the keeper refreshed first |
 12 | 24 | Direct Auth: password, then push; approve | `mfa_required`, number challenge if shown, then tokens with `amr` incl. `mfa` |
 13 | 24 | Direct Auth: password, then a wrong code | `invalid_grant` |
+14 | 25 | the six capstone items, then Capstone checklist | all six boxes ticked |
+15 | 25 | Sign out cleanly, kill and reopen the app | four `[ok]` lines; reopened app shows Signed out; a refresh with the old token fails |
 
 ## Where this goes next
 
