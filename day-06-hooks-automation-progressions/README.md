@@ -12,7 +12,7 @@ either one can sit behind the hook Okta calls.
 
 **Stack:** Spring Boot 4.1.3, Spring Security 7.1.x, Java 17+, Maven 3.9+. No new dependencies.
 
-> This README grows with the code. At this commit it covers **Steps 12 to 15**.
+> This README grows with the code. At this commit it covers **Steps 12 to 16**.
 
 ## How to follow along
 
@@ -60,6 +60,7 @@ The Day 5 README explains each of them: [`../day-05-resource-server-progressions
 | [13b](#step-13b-event-hook-does-real-work-offboarding-and-onboarding) | The event hook does real work: deactivate/suspend blocks the user at the API even with a valid token, activate unblocks, create provisions a default tier record | `hooks/BlockedUsers`, `BlockedUserFilter`, `CustomerTierDirectory` (new), `EventProcessor`, `SecurityConfig`, `Order`, `OrdersController`, `HookEventsController`, 3 sample payloads, `OffboardingOnboardingTest` | send `event-hook-deactivate.json`, then call `/api/orders` with that user's token | `403 user_blocked`; after `event-hook-activate.json`: `200` |
 | [14](#step-14-token-inline-hook-adds-customertier) | A token inline hook: Okta asks your service while minting tokens; JSON Patch commands | `hooks/TokenHookController`, `hooks/CustomerTierDirectory` (new), `customer-tiers.csv`, `application.properties`, sample request, `TokenHookTest` | `curl -X POST -H "Authorization: $HOOK_SECRET" -d @src/test/resources/okta/token-hook-request.json localhost:8081/okta/token` | `com.okta.access.patch` + `com.okta.identity.patch` adding `customerTier: gold` |
 | [15](#step-15-the-orders-api-enforces-customertier-with-preauthorize) | Use a hook-added claim in `@PreAuthorize`: `customerTier` to `TIER_*`, failing closed | `OktaAuthorities`, `IntrospectionConfig`, `OrdersController`, `WhoAmIController`, `DemoUsers`, `CustomerTierTest` (new) | `curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"item":"YubiKey","total":55}' localhost:8081/api/orders/express` | Parth (gold) `201`; Abhi (standard) `403`; no claim `403` |
+| [16](#step-16-system-log-reader-with-a-filter-and-pagination) | `GET /api/v1/logs`: SCIM filter, bounded query, `Link rel="next"` pagination, Okta errors | `ops/SystemLogClient`, `OktaApi`, `OktaApiException`, `SystemLogCommand` (new), `OrdersApiApplication`, security configs, `FakeOkta` + 2 tests | `java -jar target/*.jar --app.mode=syslog --filter='eventType sw "user.lifecycle"' --hours=24` | one line per event, then `N of M event(s) shown ..., P page(s)` |
 
 ## Step 12: Event hook endpoint and the verification challenge
 
@@ -333,6 +334,54 @@ again. Then find the failure in the System Log with Step 16: `eventType sw "inli
 
 **Step 13b meets Step 15:** `POST /api/orders/express` is under `/api/orders/**`, so `BlockedUserFilter` also stops a deactivated gold customer
 there, before `@PreAuthorize` runs: a valid `customerTier` claim does not outlive the account (`aBlockedGoldCustomerLosesTheExpressEndpointToo`).
+
+## Step 16: System Log reader with a filter and pagination
+
+**Goal:** query Okta's audit trail from code (Lab 6.1): a bounded query with a SCIM filter, following every page.
+
+**What changed**
+
+- `ops/SystemLogClient` (new): `GET /api/v1/logs` with `since`, `until`, `filter`, `q`, `limit` and
+  `sortOrder=ASCENDING`, using Spring's `RestClient`. It follows the `Link: <...>; rel="next"` header **exactly as given**
+  (the `after` cursor is opaque) until the last page, with a `--max-pages` safety stop for the busy shared org.
+- `ops/OktaApi` (new): domain, token and scheme (`Bearer` for a service-app access token from Day 4, `SSWS` for an API
+  token). Its `toString()` hides the token, so it can't leak into a log line.
+- `ops/OktaApiException` (new): Okta's `errorCode`, `errorSummary`, `errorCauses` and `errorId`.
+- `ops/SystemLogCommand` (new): runs when you start the jar with `--app.mode=syslog`, prints one line per event and a summary.
+  `--prefix` (or `LAB_PREFIX`) keeps only events whose actor or target starts with `{px}-`.
+- `OrdersApiApplication`: with `--app.mode=...` the jar starts **without a web server**, runs the command and exits.
+  The three security configs are now `@ConditionalOnWebApplication`.
+- `application.properties`: `app.okta.domain=${OKTA_DOMAIN:}`, `app.okta.token=${OKTA_TOKEN:}`, `app.okta.auth-scheme=${OKTA_AUTH_SCHEME:Bearer}`.
+- Tests: `FakeOkta` (a JDK `HttpServer` standing in for Okta), `SystemLogClientTest` (8), `SystemLogCommandTest` (1).
+
+Why a plain REST client and not the Okta Java management SDK? There's no extra dependency, and you see the HTTP that the
+SDK hides: the `Link` header, the `X-Rate-Limit-*` headers (Step 17) and Okta's error body. Porting it to the SDK is the
+Lab 6.4 stretch.
+
+**How to run**
+
+```bash
+mvn package -DskipTests
+export OKTA_DOMAIN=https://{yourOktaDomain} OKTA_TOKEN=...    # okta.logs.read; API token: also OKTA_AUTH_SCHEME=SSWS
+java -jar target/okta-orders-api-day06-0.0.1-SNAPSHOT.jar --app.mode=syslog \
+  --filter='eventType sw "user.lifecycle"' --hours=24 --prefix=$PX
+```
+
+**Try these filters** (Lab 6.1, step 3)
+
+```bash
+--filter='eventType eq "user.lifecycle.create"'
+--filter='outcome.result eq "FAILURE"' --hours=48
+--filter='eventType sw "inline_hook"'           # Step 15 exercise: the token hook failures
+--q=$PX-sam.sales@example.com                   # keyword search
+--filter='eventType eq user'                    # malformed: HTTP 400 E0000031 ... (errorId ...)
+```
+
+Expected output ends with a summary line such as
+`12 of 60 event(s) shown for eventType sw "user.lifecycle" since ..., 3 page(s) (prefix jd-)`.
+
+**Stretch:** a **polling** query (no `until`) always returns a `next` link. Store it in a file and resume from it after a
+restart. Why is that more reliable than storing the last `published` time?
 
 ## Okta settings these steps expect
 
