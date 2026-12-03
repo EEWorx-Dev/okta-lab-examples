@@ -29,3 +29,7 @@ directAuthClientId={DA_CLIENT_ID}
 # Step 26: directAuthBaseUrl defaults to the issuer above (the Orders server), so the tokens are for api://orders.
 # Uncomment only to compare with the org authorization server (its tokens are NOT accepted by orders-api):
 #directAuthBaseUrl=https://{yourOktaDomain}/oauth2
+
+# Step 28: who signs the user in. browser = Custom Tab + PKCE (Day 7). direct = your own screen (Day 8): the Direct Auth
+# tokens are stored, refreshed and used exactly like the browser ones. Sign out before switching modes.
+signInMode=browser

@@ -50,4 +50,15 @@ class LabConfigTest {
         assertTrue(s.contains("0oaNativeApp"))
         assertFalse(s.contains("eyJ"))
     }
+
+    // Step 28: who signs in decides which client the whole app (storage, refresh, revoke) uses.
+    @Test fun `direct mode uses the Direct Auth client and needs its ID`() {
+        assertEquals("0oaNativeApp", good.activeClientId)
+        val direct = good.copy(signInMode = SignInMode.parse("direct"), directAuthClientId = "0oaDirect")
+        assertEquals("0oaDirect", direct.activeClientId)
+        assertEquals(emptyList<String>(), direct.validate())
+        assertTrue(direct.copy(directAuthClientId = "{DA_CLIENT_ID}").validate().any { it.contains("directAuthClientId") })
+        assertEquals(SignInMode.BROWSER, SignInMode.parse(""))
+        assertEquals(SignInMode.DIRECT, SignInMode.parse(" Direct "))
+    }
 }

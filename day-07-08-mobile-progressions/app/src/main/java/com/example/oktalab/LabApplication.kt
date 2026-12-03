@@ -16,6 +16,8 @@ import com.okta.authfoundation.credential.kmp.storage.createTokenDatabase
  * Step 19: Okta setup, same pattern as ../day07-android-signin and the SDK's SampleApplication.kt
  * (Kotlin Multiplatform "kmp" APIs of okta-mobile-kotlin, BOM 3.2.0).
  * Step 21: with requireBiometric=true the token key is biometric-gated (Lab 7.3).
+ * Step 28: with signInMode=direct the app's client is the Lab Direct Auth app. Storage, refresh, revoke and the
+ * biometric key are the same code; only the client ID changes (refresh tokens are bound to their client).
  */
 class LabApplication : Application() {
     companion object {
@@ -28,7 +30,7 @@ class LabApplication : Application() {
         val client: OAuth2Client by lazy {
             OAuth2ClientBuilder.create(
                 issuerUrl = config.issuer,
-                clientId = config.clientId,
+                clientId = config.activeClientId, // Step 28: Lab Mobile (browser) or Lab Direct Auth (direct)
                 scope = config.scopes,
             ) {
                 useIssuerUrlAsIs = true

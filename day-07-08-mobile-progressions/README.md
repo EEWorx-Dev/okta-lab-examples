@@ -14,7 +14,7 @@ the same "who am I" and `/api/orders` endpoints the SPA called on Day 5 (on the 
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 27**.
+> This README grows with the code. At this commit it covers **Steps 18 to 28**.
 
 ## How to follow along
 
@@ -68,6 +68,7 @@ are public clients and prove themselves with PKCE instead.
 | [25](#step-25-capstone-wiring-and-the-web-alternative-firstbank) | 8 | The capstone end to end; an ordered, verified sign-out; the web alternative | `auth/Capstone` (new), `CapstoneTest`, `MainActivity`, layout | Capstone checklist, Sign out cleanly | 6 boxes ticked; next launch shows Signed out |
 | [26](#step-26-password-sign-in-on-the-orders-server-no-browser) | 8 | Password sign-in in your own screen, against the **same** authorization server as the browser | `auth/DirectAuthClient`, `MainActivity`, layout, `app/build.gradle.kts` | Direct Auth: password | `403 mfa_required` (Password + another factor policy) |
 | [27](#step-27-mfa-step-up-in-the-app-one-time-code) | 8 | MFA step-up in the app: `mfa_token`, a 6-digit code, expiry | `auth/MfaStepUp` (new), `MfaStepUpTest`, `MainActivity` | type the code, verify code | tokens, `amr` has `mfa` |
+| [28](#step-28-the-same-storage-refresh-and-api-calls-without-a-browser) | 8 | Direct Auth tokens in the same encrypted storage: API, refresh, biometric, sign-out unchanged | `config/LabConfig`, `LabApplication`, `MainActivity`, `auth/Capstone`, 2 tests | `signInMode=direct`, sign in, GET /api/authz/whoami | `200`, `cid` = Lab Direct Auth |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -381,6 +382,34 @@ System Log: `user.authentication.auth_via_mfa` SUCCESS, then `app.oauth2.as.toke
 `.refresh_token`, `.id_token` SUCCESS. A wrong code logs `app.oauth2.as.token.grant` FAILURE `direct_auth_invalid_otp`.
 
 **Tests:** `MfaStepUpTest` (4): expiry, redaction, code format, the prompt.
+
+## Step 28: the same storage, refresh and API calls, without a browser
+
+**What changed.** One new setting, `signInMode=direct`, and the browser is out of the sign-in path:
+
+- `LabConfig.activeClientId` is the Lab Direct Auth app in direct mode, and `LabApplication.client` is built with it.
+  Refresh tokens are bound to the client that received them, so storage, refresh and revoke must use that client.
+- After `mfa-otp` (or push) succeeds, `TokenSet.toTokenData()` turns the tokens into the SDK's `TokenData` and they go
+  into **the same** `TokenCredentialManager` as Step 19: encrypted with the Keystore key (biometric-gated with
+  `requireBiometric=true`, Step 21) and set as the default credential.
+- Nothing else changes: **orders-api** buttons (Step 20), **Refresh now** / single flight / reuse demo (Step 23, the app
+  has Rotate + 30 s grace), **Show token claims**, and **Sign out cleanly** (Step 25) all work on these tokens. Sign-out
+  skips "End Okta browser session" (there was no browser), then revokes and deletes as before.
+- **Sign in (browser, PKCE)** now explains that this build signs in inside the app.
+
+| | Day 7 (browser) | Day 8 (direct) |
+|---|---|---|
+| Who draws the sign-in screen | Okta, in a Custom Tab | this app |
+| Client | Lab Mobile (Authorization Code + PKCE) | Lab Direct Auth (Password, MFA OTP/OOB, Refresh) |
+| Authorization server | Orders server, `aud=api://orders` | the same |
+| Token storage, biometric, refresh, API | Steps 19-23 | **the same code** |
+| New authenticator, passkeys, policy changes | free (Okta's page) | new app code each time |
+
+**Run it.** Sign out cleanly first (stored tokens belong to the old client), set `signInMode=direct`, rebuild.
+Password, code, then **orders-api: GET /api/authz/whoami**: `200` with `cid` = Lab Direct Auth.
+
+**Tests:** `LabConfigTest` (+1, direct mode picks the Direct Auth client and needs its ID), `CapstoneTest` (+1, the
+sign-out skips the browser step and the checklist says "no browser").
 
 ## Tests at Step 25
 

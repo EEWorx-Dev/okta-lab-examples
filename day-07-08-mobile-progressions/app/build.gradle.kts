@@ -47,6 +47,8 @@ android {
         // https://{yourOktaDomain}/oauth2 only to compare with the org authorization server (Step 24's original setup).
         buildConfigField("String", "DIRECT_AUTH_BASE_URL", str(local("directAuthBaseUrl", local("issuer"))))
         buildConfigField("String", "DIRECT_AUTH_CLIENT_ID", str(local("directAuthClientId")))
+        // Step 28: signInMode=direct makes Direct Auth THE sign-in: its tokens go into the same encrypted storage.
+        buildConfigField("String", "SIGN_IN_MODE", str(local("signInMode", "browser")))
 
         // Step 19: web-authentication-ui registers the redirect activity for this scheme (com.example.oktalab).
         manifestPlaceholders["webAuthenticationRedirectScheme"] = signInRedirectUri.substringBefore(":")

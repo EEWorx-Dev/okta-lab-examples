@@ -21,6 +21,8 @@ import com.example.oktalab.auth.RefreshTokenReplay
 import com.example.oktalab.auth.TokenKeeper
 import com.example.oktalab.auth.TokenClaims
 import com.example.oktalab.config.LabConfig
+import com.example.oktalab.config.SignInMode
+import com.example.oktalab.auth.TokenSet
 import com.okta.authfoundation.BiometricAuthenticationException
 import com.okta.authfoundation.BiometricExceptionDetails
 import com.okta.authfoundation.client.OAuth2ClientBuilder
@@ -45,6 +47,10 @@ import kotlinx.serialization.json.JsonObject
  * Step 23: refresh before expiry with rotation, single-flight refresh, 401 retry, reuse-detection demo.
  * Step 24: Direct Authentication: password, then Okta Verify push (polling) or a one-time code.
  * Step 25: capstone wiring: checklist and a verified, ordered sign-out (Lab 8.3).
+ * Step 26: Direct Auth against the Orders server (same issuer and scopes as the browser sign-in).
+ * Step 27: MFA step-up in the app with a one-time code; the mfa_token stays in memory and expires.
+ * Step 28: signInMode=direct: Direct Auth tokens go into the same encrypted storage, so the API calls, TokenKeeper,
+ *          biometric lock and sign-out of Steps 20-25 work unchanged. The browser is out of the sign-in path.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
@@ -154,6 +160,10 @@ class MainActivity : AppCompatActivity() {
     // opens it in a Custom Tab, receives com.example.oktalab:/login?code=..., and redeems the code with
     // the code_verifier. No client secret exists anywhere in this app.
     private fun signIn() {
+        if (config.signInMode == SignInMode.DIRECT) {
+            // Step 28: this build signs in inside the app; the browser is not in the sign-in path any more.
+            return show("This build signs in inside the app (signInMode=direct): use the username/password form below.")
+        }
         lifecycleScope.launch {
             show("Opening the Okta sign-in page...")
             WebAuthentication(LabApplication.client).login(
@@ -263,7 +273,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             val result = runCatching {
-                RefreshTokenReplay().replay(RefreshTokenReplay.tokenEndpointFor(config.issuer), config.clientId, old, config.scopes.joinToString(" "))
+                RefreshTokenReplay().replay(RefreshTokenReplay.tokenEndpointFor(config.issuer), config.activeClientId, old, config.scopes.joinToString(" "))
             }
             show(result.fold({ it.describe() + "\nNow tap Refresh now: it should fail with invalid_grant." }, { "Replay failed: ${it.message}" }))
         }
@@ -323,7 +333,10 @@ class MainActivity : AppCompatActivity() {
                 pendingMfa = PendingMfa(step.mfaToken, nowSeconds())
                 return show(PendingMfa.prompt(PendingMfa.LIFETIME_SECONDS))
             }
-            is DirectAuthStep.Tokens -> pendingMfa = null
+            is DirectAuthStep.Tokens -> {
+                pendingMfa = null
+                if (config.signInMode == SignInMode.DIRECT) return storeDirectAuthTokens(step.tokens)
+            }
             else -> Unit
         }
         val extra = (step as? DirectAuthStep.Tokens)?.tokens?.idToken?.let { idt ->
@@ -331,6 +344,30 @@ class MainActivity : AppCompatActivity() {
             "\nID token: " + TokenClaims.parse(idt)?.displayLines(listOf("sub", "amr", "auth_time"))?.joinToString(", ")
         } ?: ""
         show(step.describe() + extra)
+    }
+
+    /**
+     * Step 28: Direct Auth tokens become the app's credential, exactly like the browser sign-in's tokens in Step 19:
+     * encrypted with the (biometric) Keystore key, set as default, refreshed by the TokenKeeper, used by the API client.
+     */
+    private fun storeDirectAuthTokens(tokens: TokenSet) {
+        lifecycleScope.launch {
+            LabApplication.credentials.store(tokens.toTokenData()).fold(
+                onFailure = { error ->
+                    show(
+                        "Okta issued tokens, but the app could not store them: ${error.message}\n" +
+                            BiometricPolicy.classify(error, biometricErrorCode(error)).advice
+                    )
+                },
+                onSuccess = { credential ->
+                    LabApplication.credentials.setDefault(credential)
+                    val id = TokenClaims.parse(tokens.idToken)?.displayLines(listOf("sub", "amr"))?.joinToString(", ")
+                    show("Signed in WITHOUT a browser. Scopes: ${credential.scope()}\n" +
+                        "Access token expires in ${tokens.expiresIn} s, refresh token: ${tokens.refreshToken != null}\n" +
+                        "ID token: $id\nNow try orders-api, Refresh now, or Show token claims: same buttons as Day 7.")
+                }
+            )
+        }
     }
 
     private suspend fun showClaims(credential: Credential) {
@@ -355,8 +392,10 @@ class MainActivity : AppCompatActivity() {
 
     // Step 25: the capstone sign-out. Order matters, the local delete always runs, and the result is verified.
     private suspend fun signOut(credential: Credential) {
+        val direct = config.signInMode == SignInMode.DIRECT
         val results = SignOutPlan(
-            endBrowserSession = credential.token.idToken?.let { idToken ->
+            browserSkipReason = if (direct) "skipped: signed in without a browser (Direct Auth)" else "skipped: no ID token",
+            endBrowserSession = if (direct) null else credential.token.idToken?.let { idToken ->
                 {
                     when (val r = WebAuthentication(LabApplication.client).logoutOfBrowser(this, config.signOutRedirectUri, idToken)) {
                         is OAuth2ClientResult.Success -> Result.success(Unit)
@@ -388,6 +427,7 @@ class MainActivity : AppCompatActivity() {
                 amr = amr,
                 ordersApiOk = ordersApiOk,
                 cleanSignOut = cleanSignOut,
+                embedded = config.signInMode == SignInMode.DIRECT,
             )
             show("Capstone (Lab 8.3)\n" + state.describe() +
                 "\n\nDebug round: if a step breaks after your partner changes Okta, read the error first, then the System Log.")
@@ -413,7 +453,30 @@ class MainActivity : AppCompatActivity() {
             signOutRedirectUri = BuildConfig.SIGN_OUT_REDIRECT_URI,
             scopes = LabConfig.parseScopes(BuildConfig.SCOPES),
             ordersApiBase = BuildConfig.ORDERS_API_BASE,
+            signInMode = SignInMode.parse(BuildConfig.SIGN_IN_MODE),
+            directAuthClientId = BuildConfig.DIRECT_AUTH_CLIENT_ID,
         )
+
+        /**
+         * Step 28: Direct Auth tokens in the SDK's TokenData, with the app client's configuration (Lab Direct Auth in
+         * direct mode), so credential.refreshToken() and revokeToken() use the client that owns the refresh token.
+         */
+        fun TokenSet.toTokenData(): TokenData {
+            val configuration = LabApplication.client.configuration
+            return TokenData(
+                id = java.util.UUID.randomUUID().toString(),
+                tokenType = "Bearer",
+                expiresIn = expiresIn,
+                accessToken = accessToken,
+                scope = scope,
+                refreshToken = refreshToken,
+                idToken = idToken,
+                deviceSecret = null,
+                issuedTokenType = null,
+                configuration = configuration,
+                issuedAt = configuration.clock.currentTimeEpochSecond()
+            )
+        }
 
         /** Same conversion as the SDK sample's SampleHelper.toTokenData(). */
         fun TokenInfo.toTokenData(): TokenData {

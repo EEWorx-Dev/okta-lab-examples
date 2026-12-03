@@ -58,4 +58,16 @@ class CapstoneTest {
         assertTrue(s.describe().contains("[ ] 6. Sign out cleanly"))
         assertFalse(s.copy(amr = listOf("pwd")).mfaPassed)
     }
+
+    // Step 28: a Direct Auth sign-in has no browser session to end, and the checklist says so.
+    @Test fun `embedded sign-in skips the browser step and says no browser`() = runBlocking {
+        val results = SignOutPlan(null, { Result.success(Unit) }, { Result.success(Unit) }, { true },
+            browserSkipReason = "skipped: signed in without a browser (Direct Auth)").run()
+        assertTrue(results.all { it.ok })
+        assertTrue(results[0].detail.contains("without a browser"))
+        val s = CapstoneState(signedIn = true, biometricGate = false, sawRotation = true, amr = listOf("google_otp", "mfa", "pwd"),
+            ordersApiOk = true, cleanSignOut = true, embedded = true)
+        assertTrue(s.describe().contains("no browser"))
+        assertTrue(s.mfaPassed)
+    }
 }
