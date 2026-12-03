@@ -10,6 +10,8 @@ import androidx.lifecycle.lifecycleScope
 import com.example.oktalab.api.ApiResult
 import com.example.oktalab.api.OrdersApiClient
 import com.example.oktalab.auth.BiometricPolicy
+import com.example.oktalab.auth.CapstoneState
+import com.example.oktalab.auth.SignOutPlan
 import com.example.oktalab.auth.DirectAuthClient
 import com.example.oktalab.auth.DirectAuthStep
 import com.example.oktalab.auth.NativeSso
@@ -41,6 +43,7 @@ import kotlinx.serialization.json.JsonObject
  * Step 22: Native SSO token exchange for a second app (end of Day 7).
  * Step 23: refresh before expiry with rotation, single-flight refresh, 401 retry, reuse-detection demo.
  * Step 24: Direct Authentication: password, then Okta Verify push (polling) or a one-time code.
+ * Step 25: capstone wiring: checklist and a verified, ordered sign-out (Lab 8.3).
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
@@ -68,6 +71,11 @@ class MainActivity : AppCompatActivity() {
             },
         )
     }
+
+    // Step 25: what the capstone checklist has seen in this session.
+    private var sawRotation = false
+    private var ordersApiOk = false
+    private var cleanSignOut = false
 
     // Step 24: Direct Authentication state for the current attempt (memory only, never shown).
     private val directAuth by lazy { DirectAuthClient(BuildConfig.DIRECT_AUTH_BASE_URL, BuildConfig.DIRECT_AUTH_CLIENT_ID) }
@@ -102,6 +110,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.daPush).setOnClickListener { directAuthPush() }
         findViewById<Button>(R.id.daOtpSubmit).setOnClickListener { directAuthOtp() }
         findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
+        findViewById<Button>(R.id.capstone).setOnClickListener { showCapstone() }
 
         unlock() // reading the stored credential shows the biometric prompt when requireBiometric=true
     }
@@ -191,6 +200,7 @@ class MainActivity : AppCompatActivity() {
     private fun callApi(label: String, call: suspend () -> ApiResult) {
         lifecycleScope.launch {
             val result = keeper.callWithRetry({ it is ApiResult.Unauthorized }) { call() }
+            if (result is ApiResult.Ok) ordersApiOk = true
             show("$label\n" + result.describe())
         }
     }
@@ -203,10 +213,9 @@ class MainActivity : AppCompatActivity() {
         return credential.refreshToken().fold(
             onSuccess = { fresh ->
                 previousRefreshToken = old
-                RefreshOutcome.Refreshed(
-                    rotated = TokenKeeper.fingerprint(old) != TokenKeeper.fingerprint(fresh.token.refreshToken),
-                    expiresIn = fresh.token.expiresIn,
-                )
+                val rotated = TokenKeeper.fingerprint(old) != TokenKeeper.fingerprint(fresh.token.refreshToken)
+                if (rotated) sawRotation = true
+                RefreshOutcome.Refreshed(rotated = rotated, expiresIn = fresh.token.expiresIn)
             },
             onFailure = { e ->
                 val http = generateSequence(e) { it.cause }.filterIsInstance<OAuth2ClientResult.Error.HttpResponseException>().firstOrNull()
@@ -314,14 +323,45 @@ class MainActivity : AppCompatActivity() {
         show(text)
     }
 
+    // Step 25: the capstone sign-out. Order matters, the local delete always runs, and the result is verified.
     private suspend fun signOut(credential: Credential) {
-        // Step 19 keeps it simple; Step 25 turns this into an ordered, verified SignOutPlan.
-        credential.token.idToken?.let { idToken ->
-            WebAuthentication(LabApplication.client).logoutOfBrowser(this, config.signOutRedirectUri, idToken)
+        val results = SignOutPlan(
+            endBrowserSession = credential.token.idToken?.let { idToken ->
+                {
+                    when (val r = WebAuthentication(LabApplication.client).logoutOfBrowser(this, config.signOutRedirectUri, idToken)) {
+                        is OAuth2ClientResult.Success -> Result.success(Unit)
+                        is OAuth2ClientResult.Error -> Result.failure(r.exception)
+                    }
+                }
+            },
+            revokeRefreshToken = credential.token.refreshToken?.let { { credential.revokeToken(RevokeTokenType.REFRESH_TOKEN) } },
+            deleteLocal = {
+                credential.deleteAsync().also { LabApplication.credentials.setDefault(null) }
+            },
+            isSignedOut = { LabApplication.credentials.getDefault().getOrNull() == null },
+        ).run()
+        previousRefreshToken = null
+        mfaToken = null
+        cleanSignOut = results.all { it.ok }
+        show(SignOutPlan.describe(results))
+    }
+
+    private fun showCapstone() {
+        lifecycleScope.launch {
+            val stored = LabApplication.credentials.getDefault().getOrNull()
+            val amr = TokenClaims.parse(stored?.token?.idToken)?.get("amr")?.toString()
+                ?.trim('[', ']')?.split(',')?.map { it.trim().trim('"') }?.filter { it.isNotEmpty() } ?: emptyList()
+            val state = CapstoneState(
+                signedIn = stored != null || cleanSignOut,
+                biometricGate = BuildConfig.REQUIRE_BIOMETRIC,
+                sawRotation = sawRotation,
+                amr = amr,
+                ordersApiOk = ordersApiOk,
+                cleanSignOut = cleanSignOut,
+            )
+            show("Capstone (Lab 8.3)\n" + state.describe() +
+                "\n\nDebug round: if a step breaks after your partner changes Okta, read the error first, then the System Log.")
         }
-        credential.revokeToken(RevokeTokenType.REFRESH_TOKEN)
-        credential.deleteAsync()
-        show("Signed out.")
     }
 
     private fun withCredential(block: suspend (Credential) -> Unit) {
