@@ -6,20 +6,27 @@ import android.widget.TextView
 import androidx.biometric.BiometricManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.example.oktalab.api.ApiResult
 import com.example.oktalab.api.OrdersApiClient
 import com.example.oktalab.auth.BiometricPolicy
 import com.example.oktalab.auth.NativeSso
+import com.example.oktalab.auth.RefreshOutcome
+import com.example.oktalab.auth.RefreshTokenReplay
+import com.example.oktalab.auth.TokenKeeper
 import com.example.oktalab.auth.TokenClaims
 import com.example.oktalab.config.LabConfig
 import com.okta.authfoundation.BiometricAuthenticationException
 import com.okta.authfoundation.BiometricExceptionDetails
 import com.okta.authfoundation.client.OAuth2ClientBuilder
+import com.okta.authfoundation.client.OAuth2ClientResult
 import com.okta.authfoundation.client.TokenInfo
 import com.okta.authfoundation.credential.RevokeTokenType
 import com.okta.authfoundation.credential.kmp.Credential
 import com.okta.authfoundation.credential.kmp.TokenData
 import com.okta.oauth2.kmp.TokenExchangeFlow
 import com.okta.webauthenticationui.WebAuthentication
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -29,17 +36,37 @@ import kotlinx.serialization.json.JsonObject
  * Step 20: call the Day 5 orders API with the access token.
  * Step 21: biometric unlock of the stored tokens, with cancel / lockout / changed-biometrics handling.
  * Step 22: Native SSO token exchange for a second app (end of Day 7).
+ * Step 23: refresh before expiry with rotation, single-flight refresh, 401 retry, reuse-detection demo.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var output: TextView
     private val config get() = LabApplication.config
 
-    // Step 20: the API client asks for the current access token on every call (null = expired or signed out).
-    private val ordersApi by lazy {
-        OrdersApiClient(config.ordersApiBase, accessToken = {
-            LabApplication.credentials.getDefault().getOrNull()?.accessTokenIfNotExpired()
-        })
+    // Step 23: the old refresh token, kept in memory ONLY for the reuse-detection demo. Never shown or logged.
+    private var previousRefreshToken: String? = null
+
+    // Step 23: one TokenKeeper for the whole screen: refresh before expiry, one refresh at a time.
+    private val keeper by lazy {
+        TokenKeeper(
+            current = {
+                LabApplication.credentials.getDefault().getOrNull()?.let { c ->
+                    TokenKeeper.Snapshot(
+                        accessToken = c.token.accessToken,
+                        expiresAtEpochSeconds = TokenClaims.parse(c.token.accessToken)?.long("exp"),
+                        hasRefreshToken = c.token.refreshToken != null,
+                    )
+                }
+            },
+            doRefresh = { refreshWithOkta() },
+            onSignInRequired = { reason ->
+                LabApplication.credentials.getDefault().getOrNull()?.deleteAsync()
+                show("Sign in again: $reason")
+            },
+        )
     }
+
+    // Step 20: the API client asks for a token on every call; since Step 23 that is the keeper.
+    private val ordersApi by lazy { OrdersApiClient(config.ordersApiBase, accessToken = { keeper.accessToken() }) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,11 +82,14 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.signIn).setOnClickListener { signIn() }
         findViewById<Button>(R.id.claims).setOnClickListener { withCredential { showClaims(it) } }
-        findViewById<Button>(R.id.whoami).setOnClickListener { lifecycleScope.launch { show("/whoami\n" + ordersApi.whoami().describe()) } }
-        findViewById<Button>(R.id.orders).setOnClickListener { lifecycleScope.launch { show("/api/orders\n" + ordersApi.listOrders().describe()) } }
+        findViewById<Button>(R.id.whoami).setOnClickListener { callApi("/whoami") { ordersApi.whoami() } }
+        findViewById<Button>(R.id.orders).setOnClickListener { callApi("/api/orders") { ordersApi.listOrders() } }
         findViewById<Button>(R.id.unlock).setOnClickListener { unlock() }
         findViewById<Button>(R.id.resetLocal).setOnClickListener { resetLocalTokens() }
         findViewById<Button>(R.id.nativeSso).setOnClickListener { withCredential { nativeSso(it) } }
+        findViewById<Button>(R.id.refreshNow).setOnClickListener { lifecycleScope.launch { show(describe(keeper.refresh())) } }
+        findViewById<Button>(R.id.refreshBurst).setOnClickListener { refreshBurst() }
+        findViewById<Button>(R.id.replayOld).setOnClickListener { replayOldRefreshToken() }
         findViewById<Button>(R.id.signOut).setOnClickListener { withCredential { signOut(it) } }
 
         unlock() // reading the stored credential shows the biometric prompt when requireBiometric=true
@@ -144,6 +174,66 @@ class MainActivity : AppCompatActivity() {
             onSuccess = { show(NativeSso.describeResult(TokenClaims.parse(credential.token.accessToken), TokenClaims.parse(it.accessToken))) },
             onFailure = { show("Token exchange failed: ${it.message}\n(Token Exchange grant on both apps and in the policy rule? device_sso allowed?)") }
         )
+    }
+
+    // Step 23: API calls go through the keeper: fresh token first, and on 401 one refresh + one retry.
+    private fun callApi(label: String, call: suspend () -> ApiResult) {
+        lifecycleScope.launch {
+            val result = keeper.callWithRetry({ it is ApiResult.Unauthorized }) { call() }
+            show("$label\n" + result.describe())
+        }
+    }
+
+    /** The one place that refreshes with Okta. With rotation on, the refresh token changes every time. */
+    private suspend fun refreshWithOkta(): RefreshOutcome {
+        val credential = LabApplication.credentials.getDefault().getOrNull()
+            ?: return RefreshOutcome.SignInRequired("no stored credential")
+        val old = credential.token.refreshToken ?: return RefreshOutcome.SignInRequired("no refresh token (offline_access missing?)")
+        return credential.refreshToken().fold(
+            onSuccess = { fresh ->
+                previousRefreshToken = old
+                RefreshOutcome.Refreshed(
+                    rotated = TokenKeeper.fingerprint(old) != TokenKeeper.fingerprint(fresh.token.refreshToken),
+                    expiresIn = fresh.token.expiresIn,
+                )
+            },
+            onFailure = { e ->
+                val http = generateSequence(e) { it.cause }.filterIsInstance<OAuth2ClientResult.Error.HttpResponseException>().firstOrNull()
+                TokenKeeper.classify(http?.responseCode, http?.error, http?.errorDescription ?: e.message)
+            }
+        )
+    }
+
+    private fun describe(outcome: RefreshOutcome): String = when (outcome) {
+        is RefreshOutcome.Refreshed -> "Refreshed (#${keeper.refreshCount}). New access token for ${outcome.expiresIn} s. " +
+            "Refresh token rotated: ${if (outcome.rotated) "yes" else "no (rotation off?)"}"
+        is RefreshOutcome.SignInRequired -> "Sign in again: ${outcome.reason}"
+        is RefreshOutcome.Failed -> "Refresh failed: ${outcome.message}"
+    }
+
+    /** Five refreshes started together: the keeper sends ONE to Okta and all five share the result. */
+    private fun refreshBurst() {
+        lifecycleScope.launch {
+            val before = keeper.refreshCount
+            val seen = keeper.generationNow
+            val outcomes = (1..5).map { async { keeper.refresh(seen) } }.awaitAll()
+            show("5 callers, ${keeper.refreshCount - before} refresh sent to Okta.\n" + describe(outcomes.first()))
+        }
+    }
+
+    /** Lab 8.1 in the app: present the previous (rotated-out) refresh token again, like a thief would. */
+    private fun replayOldRefreshToken() {
+        lifecycleScope.launch {
+            val old = previousRefreshToken
+            if (old == null) {
+                show("Tap Refresh now first, so there is an old refresh token to reuse.")
+                return@launch
+            }
+            val result = runCatching {
+                RefreshTokenReplay().replay(RefreshTokenReplay.tokenEndpointFor(config.issuer), config.clientId, old, config.scopes.joinToString(" "))
+            }
+            show(result.fold({ it.describe() + "\nNow tap Refresh now: it should fail with invalid_grant." }, { "Replay failed: ${it.message}" }))
+        }
     }
 
     private suspend fun showClaims(credential: Credential) {

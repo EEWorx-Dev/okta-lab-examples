@@ -25,6 +25,10 @@
         <Button android:id="@+id/resetLocal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Reset local tokens (after key invalidation)" />
         <!-- Step 22 (end of Day 7) -->
         <Button android:id="@+id/nativeSso" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Native SSO: get app 2 tokens (no prompt)" />
+        <!-- Day 8 starts here. Step 23 -->
+        <Button android:id="@+id/refreshNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Refresh now (rotation?)" />
+        <Button android:id="@+id/refreshBurst" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="5 refreshes at once (single flight)" />
+        <Button android:id="@+id/replayOld" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Demo: reuse the OLD refresh token" />
         <Button android:id="@+id/signOut" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Sign out" />
 
         <TextView
