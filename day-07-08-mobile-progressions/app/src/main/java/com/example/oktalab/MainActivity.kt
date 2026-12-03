@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.signIn).setOnClickListener { signIn() }
         findViewById<Button>(R.id.claims).setOnClickListener { withCredential { showClaims(it) } }
-        findViewById<Button>(R.id.whoami).setOnClickListener { callApi("/whoami") { ordersApi.whoami() } }
+        findViewById<Button>(R.id.whoami).setOnClickListener { callApi(OrdersApiClient.WHOAMI_PATH) { ordersApi.whoami() } }
         findViewById<Button>(R.id.orders).setOnClickListener { callApi("/api/orders") { ordersApi.listOrders() } }
         findViewById<Button>(R.id.unlock).setOnClickListener { unlock() }
         findViewById<Button>(R.id.resetLocal).setOnClickListener { resetLocalTokens() }

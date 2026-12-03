@@ -25,7 +25,8 @@ class OrdersApiClient(
 ) {
     private val base = baseUrl.trimEnd('/')
 
-    suspend fun whoami(): ApiResult = get("/whoami")
+    /** The lab API (api.okta-lab.eeworx.dev) serves "who am I" from the Day 5 authz showcase: /api/authz/whoami. */
+    suspend fun whoami(): ApiResult = get(WHOAMI_PATH)
 
     suspend fun listOrders(): ApiResult = get("/api/orders")
 
@@ -56,8 +57,9 @@ class OrdersApiClient(
         prettyJson.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(body))
     }.getOrDefault(body)
 
-    private companion object {
-        val prettyJson = Json { prettyPrint = true }
+    companion object {
+        const val WHOAMI_PATH = "/api/authz/whoami"
+        private val prettyJson = Json { prettyPrint = true }
     }
 }
 

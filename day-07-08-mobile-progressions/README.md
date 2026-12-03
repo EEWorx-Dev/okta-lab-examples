@@ -8,7 +8,8 @@ It follows Labs 7.1-7.4 and 8.1-8.3 of the participant guide, using the same SDK
 redirect URI as [`../day07-android-signin`](../day07-android-signin) (Okta Mobile Kotlin SDK, BOM 3.2.0;
 `com.example.oktalab:/login`). The access token it gets is the one the Day 5 **orders API**
 ([`../day-05-resource-server-progressions`](../day-05-resource-server-progressions)) accepts, so the mobile app calls
-the same `/whoami` and `/api/orders` the SPA called on Day 5.
+the same "who am I" and `/api/orders` endpoints the SPA called on Day 5 (on the lab API, who-am-I lives at
+`/api/authz/whoami`).
 
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
@@ -59,7 +60,7 @@ are public clients and prove themselves with PKCE instead.
 |---|---|---|---|---|---|
 | [18](#step-18-empty-kotlin-app-and-checked-configuration) | 7 | Project layout, `local.properties` to `BuildConfig`, failing fast on a bad config | whole skeleton, `config/LabConfig`, `LabConfigTest` | run the app without `local.properties` | a list of what to fix, no crash |
 | [19](#step-19-browser-sign-in-with-pkce-okta-kotlin-sdk) | 7 | Authorization Code + PKCE in a Custom Tab with the Okta SDK, encrypted token storage | `LabApplication` (new), `MainActivity`, `auth/TokenClaims`, `TokenClaimsTest`, manifest, layout, `app/build.gradle.kts` | Sign in, then Show token claims | `aud: api://orders`, your `scp`, `/userinfo` claims |
-| [20](#step-20-call-the-orders-api-with-the-access-token) | 7 | Bearer tokens against the Day 5 resource server, reading 401 vs 403 | `api/OrdersApiClient` (new), `OrdersApiClientTest`, `MainActivity`, layout | GET /whoami, GET /api/orders | `200` with your scopes; `403` without the permission |
+| [20](#step-20-call-the-orders-api-with-the-access-token) | 7 | Bearer tokens against the Day 5 resource server, reading 401 vs 403 | `api/OrdersApiClient` (new), `OrdersApiClientTest`, `MainActivity`, layout | GET /api/authz/whoami, GET /api/orders | `200` with your scopes; `403` without the permission |
 | [21](#step-21-biometric-unlock-of-the-stored-tokens) | 7 | A biometric-gated Keystore key; cancel, lockout, changed biometrics | `auth/BiometricPolicy` (new), `BiometricPolicyTest`, `LabApplication`, `MainActivity` | `requireBiometric=true`, reinstall, reopen | prompt before tokens are read |
 | [22](#step-22-native-sso-token-exchange-end-of-day-7) | 7 | Native SSO: `device_sso`, `device_secret`, token exchange for a second app | `auth/NativeSso` (new), `NativeSsoTest`, `MainActivity` | Native SSO button | app 2 tokens: same `sub`, different `cid`, no prompt |
 | [23](#step-23-refresh-token-rotation-and-reuse-detection) | 8 | Refresh before expiry, one refresh at a time, 401 retry once, reuse detection | `auth/TokenKeeper`, `auth/RefreshTokenReplay` (new), 2 tests, `MainActivity` | Refresh now; 5 at once; reuse the old one | rotated: yes; 1 refresh for 5 callers; `invalid_grant` + `detect_reuse` |
@@ -126,10 +127,10 @@ are public clients and prove themselves with PKCE instead.
 The client asks for the token on every call through a function, so Step 23 can add refresh logic without changing it.
 It reports network errors instead of throwing, and nothing it returns contains the token.
 
-**Run it.** Sign in, then **orders-api: GET /whoami** and **GET /api/orders**.
+**Run it.** Sign in, then **orders-api: GET /api/authz/whoami** and **GET /api/orders**.
 
 **Try this.**
-1. `/whoami` shows what the API made of your token: `SCOPE_*`, `PERM_*`, `ROLE_*` (Day 5 Step 09).
+1. `/api/authz/whoami` shows what the API made of your token: `SCOPE_*`, `PERM_*`, `ROLE_*` (Day 5 Step 09).
 2. Remove `orders:read` from `scopes`, rebuild, sign in again: `/api/orders` now answers `403`, and `/whoami` still works. Why?
 3. Sign in as a user without an orders group (Vishal on Day 5): which call fails, and with which status?
 
@@ -357,13 +358,13 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 2 | 19 | Sign in (browser, PKCE) as Sam | Custom Tab opens, returns to the app, "Signed in", refresh token: true |
 3 | 19 | Show token claims | `aud: api://orders`, `cid` = native app, `/userinfo` claims |
 4 | 19 | Sign out, sign in again | Okta asks for the password again |
-5 | 20 | GET /whoami, GET /api/orders | `200` with `SCOPE_orders:read`; `/api/orders` `403` for a user without the permission |
+5 | 20 | GET /api/authz/whoami, GET /api/orders | `200` with `SCOPE_orders:read`; `/api/orders` `403` for a user without the permission |
 6 | 21 | `requireBiometric=true`, uninstall, install, sign in, reopen | prompt before "Unlocked"; Cancel keeps the tokens |
 7 | 21 | enroll a second fingerprint, reopen | "Biometrics changed"; Reset local tokens; sign in works again |
 8 | 22 | `device_sso` in scopes, sign in, Native SSO | same `sub`, different `cid`, no prompt |
 9 | 23 | Refresh now x3; 5 refreshes at once | rotated: yes; "1 refresh sent to Okta" |
 10 | 23 | Refresh now, Demo: reuse the OLD refresh token, Refresh now | `invalid_grant`, then "Sign in again"; `detect_reuse` in the System Log |
-11 | 23 | wait 5+ minutes, GET /whoami | still `200`: the keeper refreshed first |
+11 | 23 | wait 5+ minutes, GET /api/authz/whoami | still `200`: the keeper refreshed first |
 12 | 24 | Direct Auth: password, then push; approve | `mfa_required`, number challenge if shown, then tokens with `amr` incl. `mfa` |
 13 | 24 | Direct Auth: password, then a wrong code | `invalid_grant` |
 14 | 25 | the six capstone items, then Capstone checklist | all six boxes ticked |

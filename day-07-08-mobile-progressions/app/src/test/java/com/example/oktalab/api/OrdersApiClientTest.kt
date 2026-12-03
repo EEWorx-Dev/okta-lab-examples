@@ -22,7 +22,7 @@ class OrdersApiClientTest {
         server.enqueue(MockResponse.Builder().code(200).body("""{"name":"sam@example.com","scopes":["SCOPE_orders:read"]}""").build())
         val result = client().whoami()
         val request = server.takeRequest()
-        assertEquals("/whoami", request.url.encodedPath)
+        assertEquals("/api/authz/whoami", request.url.encodedPath)
         assertEquals("Bearer test-access-token", request.headers["Authorization"])
         assertTrue(result is ApiResult.Ok)
         assertTrue((result as ApiResult.Ok).body.contains("\n"))

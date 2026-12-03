@@ -18,7 +18,7 @@
         <Button android:id="@+id/signIn" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sign in (browser, PKCE)" />
         <Button android:id="@+id/claims" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Show token claims + /userinfo" />
         <!-- Step 20 -->
-        <Button android:id="@+id/whoami" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="orders-api: GET /whoami" />
+        <Button android:id="@+id/whoami" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="orders-api: GET /api/authz/whoami" />
         <Button android:id="@+id/orders" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="orders-api: GET /api/orders" />
         <!-- Step 21 -->
         <Button android:id="@+id/unlock" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Unlock stored tokens (biometric)" />
