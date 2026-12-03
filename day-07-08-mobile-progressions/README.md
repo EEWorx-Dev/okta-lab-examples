@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 20**.
+> This README grows with the code. At this commit it covers **Steps 18 to 21**.
 
 ## How to follow along
 
@@ -60,6 +60,7 @@ are public clients and prove themselves with PKCE instead.
 | [18](#step-18-empty-kotlin-app-and-checked-configuration) | 7 | Project layout, `local.properties` to `BuildConfig`, failing fast on a bad config | whole skeleton, `config/LabConfig`, `LabConfigTest` | run the app without `local.properties` | a list of what to fix, no crash |
 | [19](#step-19-browser-sign-in-with-pkce-okta-kotlin-sdk) | 7 | Authorization Code + PKCE in a Custom Tab with the Okta SDK, encrypted token storage | `LabApplication` (new), `MainActivity`, `auth/TokenClaims`, `TokenClaimsTest`, manifest, layout, `app/build.gradle.kts` | Sign in, then Show token claims | `aud: api://orders`, your `scp`, `/userinfo` claims |
 | [20](#step-20-call-the-orders-api-with-the-access-token) | 7 | Bearer tokens against the Day 5 resource server, reading 401 vs 403 | `api/OrdersApiClient` (new), `OrdersApiClientTest`, `MainActivity`, layout | GET /whoami, GET /api/orders | `200` with your scopes; `403` without the permission |
+| [21](#step-21-biometric-unlock-of-the-stored-tokens) | 7 | A biometric-gated Keystore key; cancel, lockout, changed biometrics | `auth/BiometricPolicy` (new), `BiometricPolicyTest`, `LabApplication`, `MainActivity` | `requireBiometric=true`, reinstall, reopen | prompt before tokens are read |
 
 Steps 18-22 are Day 7; Steps 23-25 (Day 8) follow.
 
@@ -133,15 +134,46 @@ It reports network errors instead of throwing, and nothing it returns contains t
 **Tests:** `OrdersApiClientTest` (6), against a MockWebServer: Bearer header, pretty JSON, 401 and 403 parsing,
 no token = no request, network failure.
 
-## Tests at Step 20
+## Step 21: biometric unlock of the stored tokens
+
+**What changed.** With `requireBiometric=true`, `LabApplication` creates the token key as **biometric-gated**:
+`AndroidTokenEncryptionHandler(requireBiometric = true, userAuthenticationTimeout = biometricTimeoutSeconds, promptInfo = ...)`.
+Android then refuses to decrypt the stored tokens until a fingerprint or face check passes. Reading the credential is
+what shows the prompt, so the app reads it on launch and from the **Unlock** button.
+
+`auth/BiometricPolicy` holds the decisions, so they are unit-tested:
+
+| Situation | What the app does |
+|---|---|
+| `canAuthenticate` says none enrolled / no hardware | tells you before you rely on it (Lab 7.3 stretch: the SDK doesn't check) |
+| user cancels the prompt | keeps the tokens, offers Unlock again |
+| too many attempts (lockout) | wait, or unlock the device with its PIN first |
+| **enrolled biometrics changed** | Android has permanently invalidated the key: the tokens can never be decrypted. **Reset local tokens**, sign in again |
+
+With the SDK's KMP storage nothing is deleted automatically after invalidation; the app must remove the rows itself,
+which is what **Reset local tokens** does.
+
+**Run it.** In `local.properties` set `requireBiometric=true`. **Uninstall the app first** (the key is created once,
+with or without the biometric rule), then install, sign in, close and reopen. On an emulator: set a screen lock,
+enroll a fingerprint, and touch the sensor in Extended controls > Fingerprint (or `adb -e emu finger touch 1`).
+
+**Try this.**
+1. Cancel the prompt once. What does the screen say, and are the tokens still there?
+2. `biometricTimeoutSeconds=0` (a prompt for every read) versus `5` (one prompt opens a 5-second window). Which suits an API call that also refreshes?
+3. Add a second fingerprint in Settings and reopen the app: the key is invalidated. Reset, then sign in again.
+
+**Tests:** `BiometricPolicyTest` (6).
+
+## Tests at Step 21
 
 | Test class | Tests | Covers |
 |---|---|---|
 | `LabConfigTest` | 6 | config checks (Step 18) |
 | `TokenClaimsTest` | 5 | claim parsing, expiry (Step 19) |
 | `OrdersApiClientTest` | 6 | Bearer header, 401/403, no token, network error (Step 20) |
+| `BiometricPolicyTest` | 6 | readiness, cancel, lockout, key invalidated (Step 21) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 17 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 23 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -168,6 +200,8 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 3 | 19 | Show token claims | `aud: api://orders`, `cid` = native app, `/userinfo` claims |
 4 | 19 | Sign out, sign in again | Okta asks for the password again |
 5 | 20 | GET /whoami, GET /api/orders | `200` with `SCOPE_orders:read`; `/api/orders` `403` for a user without the permission |
+6 | 21 | `requireBiometric=true`, uninstall, install, sign in, reopen | prompt before "Unlocked"; Cancel keeps the tokens |
+7 | 21 | enroll a second fingerprint, reopen | "Biometrics changed"; Reset local tokens; sign in works again |
 
 ## Where this goes next
 

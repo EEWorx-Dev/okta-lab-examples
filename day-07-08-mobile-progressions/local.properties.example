@@ -11,3 +11,9 @@ scopes=openid profile email offline_access orders:read
 
 # Step 20+: the Day 5 orders API.
 ordersApiBase=https://api.okta-lab.eeworx.dev
+
+# Step 21 (Lab 7.3): put the stored tokens behind a fingerprint / face prompt.
+# Uninstall the app after changing requireBiometric: the Keystore key is created once.
+requireBiometric=false
+# 0 = prompt on every read (auth-per-use); 5 = one prompt unlocks reads for 5 seconds.
+biometricTimeoutSeconds=0
