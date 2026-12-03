@@ -14,7 +14,7 @@ the same "who am I" and `/api/orders` endpoints the SPA called on Day 5 (on the 
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 28**.
+> This README grows with the code. At this commit it covers **Steps 18 to 29**.
 
 ## How to follow along
 
@@ -69,6 +69,7 @@ are public clients and prove themselves with PKCE instead.
 | [26](#step-26-password-sign-in-on-the-orders-server-no-browser) | 8 | Password sign-in in your own screen, against the **same** authorization server as the browser | `auth/DirectAuthClient`, `MainActivity`, layout, `app/build.gradle.kts` | Direct Auth: password | `403 mfa_required` (Password + another factor policy) |
 | [27](#step-27-mfa-step-up-in-the-app-one-time-code) | 8 | MFA step-up in the app: `mfa_token`, a 6-digit code, expiry | `auth/MfaStepUp` (new), `MfaStepUpTest`, `MainActivity` | type the code, verify code | tokens, `amr` has `mfa` |
 | [28](#step-28-the-same-storage-refresh-and-api-calls-without-a-browser) | 8 | Direct Auth tokens in the same encrypted storage: API, refresh, biometric, sign-out unchanged | `config/LabConfig`, `LabApplication`, `MainActivity`, `auth/Capstone`, 2 tests | `signInMode=direct`, sign in, GET /api/authz/whoami | `200`, `cid` = Lab Direct Auth |
+| [29](#step-29-errors-and-policy-explained-by-your-app) | 8 | Your app now explains errors: wrong password/code, expired `mfa_token`, policy denial, setup mistakes | `auth/DirectAuthErrors` (new), `DirectAuthErrorsTest`, `auth/DirectAuthClient`, `MainActivity` | wrong password, wrong code, wait 5 min | the messages in the Step 29 table |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -411,21 +412,48 @@ Password, code, then **orders-api: GET /api/authz/whoami**: `200` with `cid` = L
 **Tests:** `LabConfigTest` (+1, direct mode picks the Direct Auth client and needs its ID), `CapstoneTest` (+1, the
 sign-out skips the browser step and the checklist says "no browser").
 
-## Tests at Step 25
+## Step 29: errors and policy, explained by your app
+
+**What changed.** With the browser, Okta's page explained a wrong password or a policy denial. With your own screen,
+your app must. `auth/DirectAuthErrors` (new) maps each answer to a message for the user, a fix for the developer, the
+System Log entry to look for, and whether the `mfa_token` is dead (start again with the password) or still usable.
+
+| Answer (seen live on the lab org) | When | The app says | System Log |
+|---|---|---|---|
+| `400 invalid_grant` "The credentials provided were invalid." | password | Wrong username or password | `app.oauth2.as.token.grant` FAILURE `invalid_password_credentials` |
+| `403 mfa_required` + `mfa_token` | password | Password OK, enter the code (Step 27) | `policy.evaluate_sign_on` CHALLENGE, `app.oauth2.as.token.grant` FAILURE `mfa_required` |
+| `400 invalid_grant` "The 'otp' provided is either empty or incorrect" | code | Wait for the next code, try again (same `mfa_token`) | FAILURE `direct_auth_invalid_otp` |
+| `403 access_denied` "... has expired. Use a new 'mfa_token'" | code / push | Start again with the password | FAILURE `direct_auth_expired_token` |
+| `401 access_denied` "Policy evaluation failed for this request" | code | Signed in, but this app may not get these permissions | `user.authentication.auth_via_mfa` SUCCESS, then FAILURE `no_matching_policy` |
+| `403 access_denied` "The required authenticator cannot be used" | push | No Okta Verify: use the code | (challenge refused) |
+| `400 authorization_pending` / `slow_down` / `expired_token` | push polling | Waiting / slower / expired | none while pending |
+| `400 unauthorized_client` "not authorized to use the provided grant type" | any | App not set up for in-app sign-in (grant missing, or the browser app's ID) | FAILURE `unauthorized_client` |
+| `400 invalid_client` (Okta API shape: `errorCode`/`errorSummary`) | any | `directAuthClientId` is wrong | none |
+
+Note the policy failure: the user **did** pass both factors (`auth_via_mfa` SUCCESS), and only then the authorization
+server's access policy refused the client + grant + scopes. Ask for `orders:create` (not in the Direct Auth rule) to
+see it.
+
+**Tests:** `DirectAuthErrorsTest` (8), with the descriptions copied from the live answers above.
+
+## Tests at Step 29
 
 | Test class | Tests | Covers |
 |---|---|---|
-| `LabConfigTest` | 6 | config checks (Step 18) |
+| `LabConfigTest` | 7 | config checks (Step 18), direct sign-in mode (Step 28) |
 | `TokenClaimsTest` | 5 | claim parsing, expiry (Step 19) |
 | `OrdersApiClientTest` | 6 | Bearer header, 401/403, no token, network error (Step 20) |
 | `BiometricPolicyTest` | 6 | readiness, cancel, lockout, key invalidated (Step 21) |
 | `NativeSsoTest` | 5 | prechecks, token-exchange form, result (Step 22) |
 | `TokenKeeperTest` | 8 | skew, single flight, 401 retry once, invalid_grant (Step 23) |
 | `RefreshTokenReplayTest` | 3 | reuse-detection demo request (Step 23) |
-| `DirectAuthClientTest` | 7 | mfa_required, push polling, slow_down, expiry, OTP (Step 24) |
-| `CapstoneTest` | 6 | sign-out order, verification, checklist (Step 25) |
+| `DirectAuthClientTest` | 9 | mfa_required, push polling, slow_down, expiry, OTP (Step 24); Orders server + scopes, form checks (Step 26) |
+| `CapstoneTest` | 7 | sign-out order, verification, checklist (Step 25); no-browser sign-out (Step 28) |
+| `MfaStepUpTest` | 4 | mfa_token expiry and redaction, code format (Step 27) |
+| `DirectAuthErrorsTest` | 8 | live error answers mapped to messages, fixes, System Log (Step 29) |
+| `IssuerUrlTest` | 1 | issuer used as-is |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 52 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 69 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -448,6 +476,9 @@ Token lifetimes | 23 | in the policy rule: access token **5 minutes** for the de
 Direct Auth app **{px}-Lab Direct Auth** | 24 | Native app; Grant type > Advanced: **Resource Owner Password**, **MFA OOB**, **MFA OTP** (Super Admin: trainer ticks them in the shared org). Assign {px}-Sales. Used on the **org** server `/oauth2/v1` |
 Direct Auth sign-on policy | 24 | app sign-in policy {px}-Lab Direct Auth MFA: Password + Another factor; user enrolled in Okta Verify (Lab 3.2) |
 Capstone MFA | 25 | {px}-Lab Mobile's app sign-in policy: Password + Another factor (completed in the Custom Tab with Okta Verify) |
+Direct Auth on the Orders server | 26 | the Direct Auth app's grants as above (plus **Refresh Token**); on the Orders server a policy for this client only, rule grants (Advanced > Okta direct auth API grants) **Resource Owner Password**, **MFA OTP**, **MFA OOB**, scopes `openid profile email offline_access orders:read`. `directAuthBaseUrl` unset (= issuer) |
+Enrolled second factor | 27 | the test user has **Google Authenticator** (or Okta Verify) enrolled already; Direct Auth can't enroll |
+Refresh rotation for Direct Auth | 28 | Lab Direct Auth > Refresh Token: Rotate after every use (grace 30 s; 0 s for the reuse demo) |
 
 ## Device smoke test (trainer)
 
@@ -470,6 +501,10 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 13 | 24 | Direct Auth: password, then a wrong code | `invalid_grant` |
 14 | 25 | the six capstone items, then Capstone checklist | all six boxes ticked |
 15 | 25 | Sign out cleanly, kill and reopen the app | four `[ok]` lines; reopened app shows Signed out; a refresh with the old token fails |
+16 | 26 | `signInMode=direct`, Direct Auth: password | "Password OK ... mfa_required"; no Custom Tab |
+17 | 27 | type the authenticator code, verify code | "Signed in WITHOUT a browser", `amr` has `mfa` |
+18 | 28 | GET /api/authz/whoami, Refresh now, kill and reopen | `200`, `cid` = Lab Direct Auth; rotated: yes; reopened app shows Unlocked |
+19 | 29 | wrong password; wrong code; wait 5+ min after the password, then a code | the three messages from the Step 29 table |
 
 ## Where this goes next
 

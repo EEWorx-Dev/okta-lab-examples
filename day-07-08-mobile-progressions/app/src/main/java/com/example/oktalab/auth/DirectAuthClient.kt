@@ -107,7 +107,9 @@ class DirectAuthClient(
                 ?: return DirectAuthStep.Failed("invalid_response", "HTTP $status, not JSON")
             fun s(name: String) = (json[name] as? JsonPrimitive)?.content
             fun i(name: String) = (json[name] as? JsonPrimitive)?.intOrNull
-            val error = s("error")
+            // Step 29: an unknown client_id comes back in Okta's API error shape (errorCode/errorSummary), not OAuth's.
+            val error = s("error") ?: s("errorCode")?.takeIf { it == "invalid_client" }
+            if (error == "invalid_client" && s("error") == null) return DirectAuthStep.Failed(error, s("errorSummary"))
             return when {
                 status == 200 && s("access_token") != null -> DirectAuthStep.Tokens(
                     TokenSet(s("access_token")!!, s("id_token"), s("refresh_token"), i("expires_in") ?: 0, s("scope"))

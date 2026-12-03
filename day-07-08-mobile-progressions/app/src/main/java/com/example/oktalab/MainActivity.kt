@@ -13,6 +13,7 @@ import com.example.oktalab.auth.BiometricPolicy
 import com.example.oktalab.auth.CapstoneState
 import com.example.oktalab.auth.SignOutPlan
 import com.example.oktalab.auth.DirectAuthClient
+import com.example.oktalab.auth.DirectAuthErrors
 import com.example.oktalab.auth.DirectAuthStep
 import com.example.oktalab.auth.NativeSso
 import com.example.oktalab.auth.PendingMfa
@@ -288,7 +289,7 @@ class MainActivity : AppCompatActivity() {
         passwordField.text.clear() // don't keep the password on screen
         DirectAuthClient.checkInput(BuildConfig.DIRECT_AUTH_CLIENT_ID, username, password)?.let { return show(it) }
         show("Checking your password with Okta (no browser)...")
-        lifecycleScope.launch { handleDirectAuth(directAuth.password(username, password, directAuthScope)) }
+        lifecycleScope.launch { handleDirectAuth(directAuth.password(username, password, directAuthScope), DirectAuthErrors.Stage.PASSWORD) }
     }
 
     /** Step 26: same scopes as the browser sign-in (minus device_sso), so the token works on the same API calls. */
@@ -309,9 +310,9 @@ class MainActivity : AppCompatActivity() {
             when (val challenge = directAuth.challengePush(token)) {
                 is DirectAuthStep.Challenge -> {
                     show(challenge.describe())
-                    handleDirectAuth(directAuth.waitForPush(token, challenge, directAuthScope) { n -> show(challenge.describe() + "\nStill waiting (poll $n)...") })
+                    handleDirectAuth(directAuth.waitForPush(token, challenge, directAuthScope) { n -> show(challenge.describe() + "\nStill waiting (poll $n)...") }, DirectAuthErrors.Stage.PUSH)
                 }
-                else -> handleDirectAuth(challenge)
+                else -> handleDirectAuth(challenge, DirectAuthErrors.Stage.PUSH)
             }
         }
     }
@@ -324,10 +325,10 @@ class MainActivity : AppCompatActivity() {
         val token = usableMfaToken() ?: return
         field.text.clear()
         show("Verifying the code with Okta...")
-        lifecycleScope.launch { handleDirectAuth(directAuth.otp(token, code, directAuthScope)) }
+        lifecycleScope.launch { handleDirectAuth(directAuth.otp(token, code, directAuthScope), DirectAuthErrors.Stage.OTP) }
     }
 
-    private fun handleDirectAuth(step: DirectAuthStep) {
+    private fun handleDirectAuth(step: DirectAuthStep, stage: DirectAuthErrors.Stage) {
         when (step) {
             is DirectAuthStep.MfaRequired -> {
                 pendingMfa = PendingMfa(step.mfaToken, nowSeconds())
@@ -336,6 +337,12 @@ class MainActivity : AppCompatActivity() {
             is DirectAuthStep.Tokens -> {
                 pendingMfa = null
                 if (config.signInMode == SignInMode.DIRECT) return storeDirectAuthTokens(step.tokens)
+            }
+            // Step 29: explain the failure in words, and start over only when the mfa_token is dead.
+            is DirectAuthStep.Failed -> {
+                val why = DirectAuthErrors.explain(stage, step.error, step.description)
+                if (why.restart) pendingMfa = null
+                return show("${why.describe()}\n($stage: ${step.error})")
             }
             else -> Unit
         }
