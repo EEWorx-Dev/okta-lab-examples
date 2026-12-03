@@ -267,17 +267,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Step 24: Direct Authentication. Each button is one call from Lab 8.2's curl script.
+    // Step 26: against the Orders server (issuer), with the app's own scopes, and the form checked first.
     private fun directAuthPassword() {
-        if (BuildConfig.DIRECT_AUTH_CLIENT_ID.isBlank() || BuildConfig.DIRECT_AUTH_CLIENT_ID.contains("{")) {
-            show("Set directAuthClientId in local.properties ({px}-Lab Direct Auth).")
-            return
-        }
         val username = findViewById<EditText>(R.id.daUsername).text.toString().trim()
         val passwordField = findViewById<EditText>(R.id.daPassword)
         val password = passwordField.text.toString()
         passwordField.text.clear() // don't keep the password on screen
-        lifecycleScope.launch { handleDirectAuth(directAuth.password(username, password)) }
+        DirectAuthClient.checkInput(BuildConfig.DIRECT_AUTH_CLIENT_ID, username, password)?.let { return show(it) }
+        show("Checking your password with Okta (no browser)...")
+        lifecycleScope.launch { handleDirectAuth(directAuth.password(username, password, directAuthScope)) }
     }
+
+    /** Step 26: same scopes as the browser sign-in (minus device_sso), so the token works on the same API calls. */
+    private val directAuthScope get() = DirectAuthClient.scopeFor(config.scopes)
 
     private fun directAuthPush() {
         val token = mfaToken ?: return show("Enter username and password first.")

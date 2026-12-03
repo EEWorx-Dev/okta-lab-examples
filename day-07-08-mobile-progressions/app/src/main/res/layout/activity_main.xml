@@ -30,6 +30,8 @@
         <Button android:id="@+id/refreshBurst" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="5 refreshes at once (single flight)" />
         <Button android:id="@+id/replayOld" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Demo: reuse the OLD refresh token" />
         <!-- Step 24: Direct Authentication (your own sign-in screen, no browser) -->
+        <!-- Step 26: the same form signs in against the Orders server, so the token works on orders-api -->
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="Day 8: sign in inside the app (no browser)" android:textStyle="bold" />
         <EditText android:id="@+id/daUsername" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="Username (Direct Auth)" android:inputType="textEmailAddress" android:autofillHints="username" />
         <EditText android:id="@+id/daPassword" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="Password" android:inputType="textPassword" android:autofillHints="password" />
         <Button android:id="@+id/daPasswordSubmit" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Direct Auth: password" />

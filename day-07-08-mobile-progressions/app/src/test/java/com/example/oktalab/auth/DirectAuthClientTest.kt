@@ -83,4 +83,23 @@ class DirectAuthClientTest {
     @Test fun `non JSON answers are reported`() {
         assertEquals("invalid_response", (DirectAuthClient.interpret(502, "<html>") as DirectAuthStep.Failed).error)
     }
+
+    // Step 26: the issuer (Orders server) as the base URL, and the app's own scopes.
+    @Test fun `password goes to the Orders server token endpoint with the app scopes`() = runBlocking {
+        server.enqueue(json(403, """{"error":"mfa_required","mfa_token":"MFA-T"}"""))
+        val issuer = server.url("/oauth2/ausOrders").toString()
+        val scope = DirectAuthClient.scopeFor(listOf("openid", "profile", "offline_access", "orders:read", "device_sso"))
+        DirectAuthClient(issuer, "0oaDirect").password("sam@example.com", "pw", scope)
+        val req = server.takeRequest()
+        assertEquals("/oauth2/ausOrders/v1/token", req.url.encodedPath)
+        assertTrue(req.body!!.utf8().contains("scope=openid+profile+offline_access+orders%3Aread"))
+        assertFalse(req.body!!.utf8().contains("device_sso"))
+    }
+
+    @Test fun `an incomplete form never reaches Okta`() {
+        assertTrue(DirectAuthClient.checkInput("{DA_CLIENT_ID}", "sam", "pw")!!.contains("directAuthClientId"))
+        assertTrue(DirectAuthClient.checkInput("0oaDirect", " ", "pw")!!.contains("username"))
+        assertTrue(DirectAuthClient.checkInput("0oaDirect", "sam", "")!!.contains("password"))
+        assertEquals(null, DirectAuthClient.checkInput("0oaDirect", "sam", "pw"))
+    }
 }

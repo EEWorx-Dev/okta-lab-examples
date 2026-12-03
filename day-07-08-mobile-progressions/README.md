@@ -14,7 +14,7 @@ the same "who am I" and `/api/orders` endpoints the SPA called on Day 5 (on the 
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 25**.
+> This README grows with the code. At this commit it covers **Steps 18 to 26**.
 
 ## How to follow along
 
@@ -309,6 +309,49 @@ Engine SDK instead of redirecting to Okta) and supports **passkeys**. Its code i
 
 Pick either for the capstone presentation: the questions are the same (who draws the sign-in screens, where the tokens
 live, how they stay fresh, and what "signed out" really means).
+
+## Day 8, part 2: take the browser out of the sign-in path (Steps 26-29)
+
+Step 24 showed the Direct Authentication protocol on the **org** authorization server, with the tokens kept in memory.
+Those tokens can't call the orders API (wrong issuer and audience), so they never met the rest of the app. Steps 26-29
+make Direct Authentication **the** way this app signs in: same issuer, same scopes, same encrypted storage, same
+TokenKeeper, same API calls as Days 7-8 so far. Only the sign-in screen changes: it is yours now, not a Custom Tab.
+
+## Step 26: password sign-in on the Orders server, no browser
+
+**What changed.** `directAuthBaseUrl` now defaults to the **issuer** (the Orders authorization server), not the org
+server, and the password call asks for the app's own `scopes` (minus `device_sso`). The form is checked before any
+request, and the password field is cleared as soon as it is read.
+
+```
+POST {issuer}/v1/token
+  client_id={directAuthClientId}&grant_type=password&username=...&password=...
+  &scope=openid profile email offline_access orders:read
+```
+
+With the Lab Direct Auth app's policy (Password + another factor) the answer is
+
+```
+HTTP 403  {"error":"mfa_required","error_description":"Verify with an additional authenticator ...","mfa_token":"..."}
+```
+
+and a wrong password is `HTTP 400 invalid_grant` "The credentials provided were invalid."
+
+**Why the Orders server.** The orders API trusts one issuer and one audience (`api://orders`, Day 5). Direct
+Authentication works on custom authorization servers too, as long as the server's access policy rule lists the Direct
+Auth grants (Advanced > Okta direct auth API grants: Resource Owner Password, MFA OTP, MFA OOB). The Lab Direct Auth app
+has its own policy on the Orders server ("Direct Auth - read only"), so the browser apps' rule is untouched.
+
+**Okta setup (trainer).** Native app **Lab Direct Auth**: grants Resource Owner Password, Refresh Token, MFA OTP,
+MFA OOB; no redirect URIs needed; assigned to Everyone; app sign-in policy **Lab Direct Auth - password + OTP**
+(Password + another factor). Orders server: policy **Direct Auth - read only** (this client only), rule with grants
+`password`, `mfa-otp`, `mfa-oob` and scopes `openid profile email offline_access orders:read`.
+
+**Run it.** Set `directAuthClientId`, rebuild, type the username and password, tap **Direct Auth: password**:
+`mfa_required`. System Log: `app.oauth2.as.token.grant` FAILURE with reason `mfa_required`.
+
+**Tests:** `DirectAuthClientTest` (+2): the request goes to `{issuer}/v1/token` with the app's scopes and no
+`device_sso`; an incomplete form never reaches Okta.
 
 ## Tests at Step 25
 

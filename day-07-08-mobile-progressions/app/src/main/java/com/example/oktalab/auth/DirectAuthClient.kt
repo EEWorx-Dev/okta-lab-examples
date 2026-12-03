@@ -13,7 +13,8 @@ import okhttp3.Request
 
 /**
  * Step 24 (Lab 8.2): native MFA with Okta Direct Authentication: your own screens, no browser.
- * The same calls as the lab's curl, against the org authorization server ({domain}/oauth2/v1):
+ * Step 26: the same calls against the ORDERS authorization server ({issuer}/v1/...), so the tokens are
+ * for aud=api://orders, exactly like the browser sign-in of Step 19. The calls (relative to baseUrl):
  *
  *   1. POST /v1/token  grant_type=password            -> 403 mfa_required + mfa_token  (or tokens, password-only policy)
  *   2a. POST /v1/challenge  mfa_token, challenge_types_supported=...mfa-oob, channel_hint=push -> oob_code, interval
@@ -24,7 +25,7 @@ import okhttp3.Request
  * wraps the same protocol; this hand-written client keeps every request visible for the lab.
  */
 class DirectAuthClient(
-    baseUrl: String, // https://{yourOktaDomain}/oauth2  (org authorization server)
+    baseUrl: String, // Step 26: the issuer, https://{yourOktaDomain}/oauth2/{ordersAuthServerId}
     private val clientId: String,
     private val http: OkHttpClient = OkHttpClient(),
     private val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -32,7 +33,7 @@ class DirectAuthClient(
     private val tokenUrl = baseUrl.trimEnd('/') + "/v1/token"
     private val challengeUrl = baseUrl.trimEnd('/') + "/v1/challenge"
 
-    /** Step 1: username + password. */
+    /** Step 1: username + password. Step 26: [scope] is the app's own scopes (see [scopeFor]). */
     suspend fun password(username: String, password: String, scope: String = "openid profile"): DirectAuthStep =
         post(tokenUrl, "grant_type" to "password", "username" to username, "password" to password, "scope" to scope)
 
@@ -77,6 +78,21 @@ class DirectAuthClient(
     }
 
     companion object {
+        /**
+         * Step 26: the scopes to ask for, from the same `scopes` line as the browser sign-in.
+         * device_sso is dropped: Native SSO (Step 22) belongs to the browser-signed-in app, and the
+         * Direct Auth rule on the Orders server does not allow it.
+         */
+        fun scopeFor(configScopes: List<String>): String = configScopes.filter { it != "device_sso" }.joinToString(" ")
+
+        /** Step 26: checked before any request, so an empty form never reaches Okta (or the System Log). */
+        fun checkInput(clientId: String, username: String, password: String): String? = when {
+            clientId.isBlank() || clientId.contains("{") -> "Set directAuthClientId in local.properties (the Lab Direct Auth app's Client ID)."
+            username.isBlank() -> "Enter your Okta username."
+            password.isEmpty() -> "Enter your password."
+            else -> null
+        }
+
         const val MFA_OOB = "http://auth0.com/oauth/grant-type/mfa-oob"
         const val MFA_OTP = "http://auth0.com/oauth/grant-type/mfa-otp"
 
