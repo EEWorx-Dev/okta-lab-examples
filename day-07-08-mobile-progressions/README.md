@@ -13,7 +13,7 @@ the same `/whoami` and `/api/orders` the SPA called on Day 5.
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 18**.
+> This README grows with the code. At this commit it covers **Steps 18 to 19**.
 
 ## How to follow along
 
@@ -58,6 +58,7 @@ are public clients and prove themselves with PKCE instead.
 | Step | Day | What you learn | Files touched | Try it | Expected |
 |---|---|---|---|---|---|
 | [18](#step-18-empty-kotlin-app-and-checked-configuration) | 7 | Project layout, `local.properties` to `BuildConfig`, failing fast on a bad config | whole skeleton, `config/LabConfig`, `LabConfigTest` | run the app without `local.properties` | a list of what to fix, no crash |
+| [19](#step-19-browser-sign-in-with-pkce-okta-kotlin-sdk) | 7 | Authorization Code + PKCE in a Custom Tab with the Okta SDK, encrypted token storage | `LabApplication` (new), `MainActivity`, `auth/TokenClaims`, `TokenClaimsTest`, manifest, layout, `app/build.gradle.kts` | Sign in, then Show token claims | `aud: api://orders`, your `scp`, `/userinfo` claims |
 
 Steps 18-22 are Day 7; Steps 23-25 (Day 8) follow.
 
@@ -82,13 +83,39 @@ Steps 18-22 are Day 7; Steps 23-25 (Day 8) follow.
 
 **Tests:** `LabConfigTest` (6).
 
-## Tests at Step 18
+## Step 19: browser sign-in with PKCE (Okta Kotlin SDK)
+
+**What changed.** The Okta Mobile Kotlin SDK (BOM 3.2.0) arrives, set up exactly like `../day07-android-signin`:
+
+- `LabApplication` builds an `OAuth2Client` from issuer + client ID (no secret: public client) and a
+  `TokenCredentialManager` that keeps tokens in Room, encrypted with an Android Keystore key.
+- `MainActivity.signIn()` calls `WebAuthentication.login(...)`. The SDK creates `state`, `nonce` and a PKCE
+  `code_verifier`, sends only its S256 hash (`code_challenge`) in a Chrome Custom Tab, receives
+  `com.example.oktalab:/login?code=...`, and redeems the code together with the `code_verifier`.
+  Lab 7.1 did exactly this by hand with `tools/pkce.sh` and curl.
+- `manifestPlaceholders["webAuthenticationRedirectScheme"]` registers the redirect activity for `com.example.oktalab`.
+- `auth/TokenClaims` reads the claims of the access and ID tokens for the screen. It never verifies signatures (the SDK
+  validated the ID token; the API validates the access token) and never shows a token.
+- A basic **Sign out** (end browser session, revoke the refresh token, delete the local copy); Step 25 hardens it.
+
+**Run it.** Fill in `issuer` (the authorization server that issues `api://orders` tokens) and `clientId`
+({px}-Lab Mobile). Install on an emulator with Chrome (API 26+) and tap **Sign in (browser, PKCE)**.
+
+**Try this.**
+1. **Show token claims + /userinfo**: the access token has `aud: api://orders`, `cid` = your native app, and `scp`.
+2. Sign out, sign in again: Okta asks for the password again, because sign-out also ended the browser session.
+3. Lab 7.2 stretch: change the scheme of `signInRedirectUri` to one Okta doesn't know and read the error page.
+
+**Tests:** `TokenClaimsTest` (5): claim types, `scp` as array or string, expiry maths, junk input.
+
+## Tests at Step 19
 
 | Test class | Tests | Covers |
 |---|---|---|
 | `LabConfigTest` | 6 | config checks (Step 18) |
+| `TokenClaimsTest` | 5 | claim parsing, expiry (Step 19) |
 
-**Run:** `sh gradlew testDebugUnitTest`. The expected result is 6 tests, 0 failures, and no Okta calls.
+**Run:** `sh gradlew testDebugUnitTest`. The expected result is 11 tests, 0 failures, and no Okta calls.
 
 ## Okta settings these steps expect
 
@@ -101,6 +128,7 @@ anything in Okta.
 Native app **{px}-Lab Mobile** | 18 | OIDC > Native Application. Grant types **Authorization Code** + **Refresh Token**. Sign-in redirect `com.example.oktalab:/login`, sign-out redirect `com.example.oktalab:/logout`. No client secret (public client, PKCE required). Assign {px}-Sales (or the Day 5 demo users' groups). |
 Sign-on policy | 18 | the app's Sign On tab: your {px}-Lab apps policy (Lab 1.2), not the org's phishing-resistant default |
 Authorization server | 18 | the one that issues `aud = api://orders` tokens (the orders API trusts only that issuer). `issuer=https://{yourOktaDomain}/oauth2/{ordersAuthServerId}` |
+Access policy rule | 19 | on that server: a rule covering {px}-Lab Mobile with Authorization Code + Refresh Token, scopes `openid profile email offline_access orders:read` (trainer, if it's the shared orders server) |
 
 ## Device smoke test (trainer)
 
@@ -109,6 +137,9 @@ The unit tests run without a device; these need a phone or an emulator with Chro
 | # | Step | Do | Pass when |
 |---|---|---|---|
 1 | 18 | launch with placeholder `local.properties` | the screen lists what to fix; no crash |
+2 | 19 | Sign in (browser, PKCE) as Sam | Custom Tab opens, returns to the app, "Signed in", refresh token: true |
+3 | 19 | Show token claims | `aud: api://orders`, `cid` = native app, `/userinfo` claims |
+4 | 19 | Sign out, sign in again | Okta asks for the password again |
 
 ## Where this goes next
 
