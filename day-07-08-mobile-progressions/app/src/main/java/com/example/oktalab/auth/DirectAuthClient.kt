@@ -41,19 +41,24 @@ class DirectAuthClient(
     suspend fun challengePush(mfaToken: String): DirectAuthStep =
         post(challengeUrl, "mfa_token" to mfaToken, "challenge_types_supported" to MFA_OOB, "channel_hint" to "push")
 
-    /** One poll of the push result. */
-    suspend fun pollOob(mfaToken: String, oobCode: String): DirectAuthStep =
-        post(tokenUrl, "grant_type" to MFA_OOB, "mfa_token" to mfaToken, "oob_code" to oobCode)
+    /** One poll of the push result. Step 27: [scope] again, so offline_access gives a refresh token. */
+    suspend fun pollOob(mfaToken: String, oobCode: String, scope: String = "openid profile"): DirectAuthStep =
+        post(tokenUrl, "grant_type" to MFA_OOB, "mfa_token" to mfaToken, "oob_code" to oobCode, "scope" to scope)
 
     /** Polls every [DirectAuthStep.Challenge.interval] seconds until tokens, a denial, or the challenge expires. */
-    suspend fun waitForPush(mfaToken: String, challenge: DirectAuthStep.Challenge, onPending: (Int) -> Unit = {}): DirectAuthStep {
+    suspend fun waitForPush(
+        mfaToken: String,
+        challenge: DirectAuthStep.Challenge,
+        scope: String = "openid profile",
+        onPending: (Int) -> Unit = {},
+    ): DirectAuthStep {
         var interval = challenge.interval.coerceAtLeast(1)
         var waited = 0
         var attempt = 0
         while (waited < challenge.expiresIn) {
             sleep(interval * 1000L)
             waited += interval
-            when (val step = pollOob(mfaToken, challenge.oobCode)) {
+            when (val step = pollOob(mfaToken, challenge.oobCode, scope)) {
                 DirectAuthStep.Pending -> onPending(++attempt)
                 DirectAuthStep.SlowDown -> interval += 5 // RFC 8628: back off by 5 s
                 else -> return step
@@ -62,7 +67,7 @@ class DirectAuthClient(
         return DirectAuthStep.Failed("expired_token", "No answer to the push before the challenge expired.")
     }
 
-    /** Step 2b: a code from Okta Verify (or another OTP authenticator). */
+    /** Step 2b: a code from Okta Verify (or another OTP authenticator). Step 27: pass the app scopes as [scope]. */
     suspend fun otp(mfaToken: String, otp: String, scope: String = "openid profile"): DirectAuthStep =
         post(tokenUrl, "grant_type" to MFA_OTP, "mfa_token" to mfaToken, "otp" to otp, "scope" to scope)
 

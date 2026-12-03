@@ -14,7 +14,7 @@ the same "who am I" and `/api/orders` endpoints the SPA called on Day 5 (on the 
 **Stack:** Android Gradle Plugin 9.4.1, Gradle 9.6.1, Kotlin 2.4 (built into AGP), compileSdk 37, minSdk 26,
 Java 17+, Okta Mobile Kotlin SDK (BOM 3.2.0), OkHttp 5.4.0, androidx.biometric 1.4.0-alpha07.
 
-> This README grows with the code. At this commit it covers **Steps 18 to 26**.
+> This README grows with the code. At this commit it covers **Steps 18 to 27**.
 
 ## How to follow along
 
@@ -66,6 +66,8 @@ are public clients and prove themselves with PKCE instead.
 | [23](#step-23-refresh-token-rotation-and-reuse-detection) | 8 | Refresh before expiry, one refresh at a time, 401 retry once, reuse detection | `auth/TokenKeeper`, `auth/RefreshTokenReplay` (new), 2 tests, `MainActivity` | Refresh now; 5 at once; reuse the old one | rotated: yes; 1 refresh for 5 callers; `invalid_grant` + `detect_reuse` |
 | [24](#step-24-native-mfa-with-direct-authentication) | 8 | Your own sign-in screen: password, `mfa_required`, Okta Verify push polling, OTP | `auth/DirectAuthClient` (new), `DirectAuthClientTest`, `MainActivity`, layout | password, then Push | `mfa_required`, then tokens with `amr` containing `mfa` |
 | [25](#step-25-capstone-wiring-and-the-web-alternative-firstbank) | 8 | The capstone end to end; an ordered, verified sign-out; the web alternative | `auth/Capstone` (new), `CapstoneTest`, `MainActivity`, layout | Capstone checklist, Sign out cleanly | 6 boxes ticked; next launch shows Signed out |
+| [26](#step-26-password-sign-in-on-the-orders-server-no-browser) | 8 | Password sign-in in your own screen, against the **same** authorization server as the browser | `auth/DirectAuthClient`, `MainActivity`, layout, `app/build.gradle.kts` | Direct Auth: password | `403 mfa_required` (Password + another factor policy) |
+| [27](#step-27-mfa-step-up-in-the-app-one-time-code) | 8 | MFA step-up in the app: `mfa_token`, a 6-digit code, expiry | `auth/MfaStepUp` (new), `MfaStepUpTest`, `MainActivity` | type the code, verify code | tokens, `amr` has `mfa` |
 
 ## Day 7: sign in, call the API, lock it, share it
 
@@ -352,6 +354,33 @@ MFA OOB; no redirect URIs needed; assigned to Everyone; app sign-in policy **Lab
 
 **Tests:** `DirectAuthClientTest` (+2): the request goes to `{issuer}/v1/token` with the app's scopes and no
 `device_sso`; an incomplete form never reaches Okta.
+
+## Step 27: MFA step-up in the app (one-time code)
+
+**What changed.** `auth/MfaStepUp.kt` (new) holds the `mfa_token` from Step 26 as a `PendingMfa`: memory only,
+redacted `toString()`, and an expiry (about 5 minutes) so the app asks for the password again instead of sending a
+dead token. The code is checked locally first (6 digits), so a typo costs no request. The OTP and push calls now send
+the app's scopes too, so `offline_access` brings a refresh token.
+
+```
+POST {issuer}/v1/token
+  client_id=...&grant_type=http://auth0.com/oauth/grant-type/mfa-otp&mfa_token=...&otp=123456
+  &scope=openid profile email offline_access orders:read
+-> 200 {"token_type":"Bearer","expires_in":3600,"access_token":"...","refresh_token":"...","id_token":"...","scope":"..."}
+```
+
+A wrong code is `400 invalid_grant` "The 'otp' provided is either empty or incorrect" and the same `mfa_token` can
+be used again for the right code. The ID token's `amr` is `["google_otp","mfa","pwd"]` with Google Authenticator.
+
+**What the user needs.** An authenticator that is already enrolled: Google Authenticator (TOTP) or Okta Verify.
+Direct Authentication **cannot enroll** a factor; a user with nothing enrolled gets a policy error (Step 29).
+Push (`mfa-oob`, Step 24's polling) also works, but only for a user enrolled in Okta Verify.
+
+**Run it.** Password (Step 26), then type the code from the authenticator app and tap **Direct Auth: verify code**.
+System Log: `user.authentication.auth_via_mfa` SUCCESS, then `app.oauth2.as.token.grant.access_token`,
+`.refresh_token`, `.id_token` SUCCESS. A wrong code logs `app.oauth2.as.token.grant` FAILURE `direct_auth_invalid_otp`.
+
+**Tests:** `MfaStepUpTest` (4): expiry, redaction, code format, the prompt.
 
 ## Tests at Step 25
 

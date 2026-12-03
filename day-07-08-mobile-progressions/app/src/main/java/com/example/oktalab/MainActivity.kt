@@ -15,6 +15,7 @@ import com.example.oktalab.auth.SignOutPlan
 import com.example.oktalab.auth.DirectAuthClient
 import com.example.oktalab.auth.DirectAuthStep
 import com.example.oktalab.auth.NativeSso
+import com.example.oktalab.auth.PendingMfa
 import com.example.oktalab.auth.RefreshOutcome
 import com.example.oktalab.auth.RefreshTokenReplay
 import com.example.oktalab.auth.TokenKeeper
@@ -79,7 +80,9 @@ class MainActivity : AppCompatActivity() {
 
     // Step 24: Direct Authentication state for the current attempt (memory only, never shown).
     private val directAuth by lazy { DirectAuthClient(BuildConfig.DIRECT_AUTH_BASE_URL, BuildConfig.DIRECT_AUTH_CLIENT_ID) }
-    private var mfaToken: String? = null
+    // Step 27: the pending second factor (mfa_token + when it arrived). Memory only.
+    private var pendingMfa: PendingMfa? = null
+    private fun nowSeconds() = System.currentTimeMillis() / 1000
 
     // Step 20: the API client asks for a token on every call; since Step 23 that is the keeper.
     private val ordersApi by lazy { OrdersApiClient(config.ordersApiBase, accessToken = { keeper.accessToken() }) }
@@ -281,31 +284,46 @@ class MainActivity : AppCompatActivity() {
     /** Step 26: same scopes as the browser sign-in (minus device_sso), so the token works on the same API calls. */
     private val directAuthScope get() = DirectAuthClient.scopeFor(config.scopes)
 
+    /** Step 27: the mfa_token, or null after telling the user why there is none (never sent, or expired). */
+    private fun usableMfaToken(): String? {
+        val pending = pendingMfa ?: return null.also { show("Enter username and password first.") }
+        return pending.tokenOrNull(nowSeconds()) ?: null.also {
+            pendingMfa = null
+            show("The MFA step expired (mfa_token is valid about 5 minutes). Enter your password again.")
+        }
+    }
+
     private fun directAuthPush() {
-        val token = mfaToken ?: return show("Enter username and password first.")
+        val token = usableMfaToken() ?: return
         lifecycleScope.launch {
             when (val challenge = directAuth.challengePush(token)) {
                 is DirectAuthStep.Challenge -> {
                     show(challenge.describe())
-                    handleDirectAuth(directAuth.waitForPush(token, challenge) { n -> show(challenge.describe() + "\nStill waiting (poll $n)...") })
+                    handleDirectAuth(directAuth.waitForPush(token, challenge, directAuthScope) { n -> show(challenge.describe() + "\nStill waiting (poll $n)...") })
                 }
                 else -> handleDirectAuth(challenge)
             }
         }
     }
 
+    // Step 27: the second factor in the app: a 6-digit code (TOTP) from Google Authenticator or Okta Verify.
     private fun directAuthOtp() {
-        val token = mfaToken ?: return show("Enter username and password first.")
         val field = findViewById<EditText>(R.id.daOtp)
         val code = field.text.toString().trim()
+        PendingMfa.checkOtp(code)?.let { return show(it) } // a typo costs no request
+        val token = usableMfaToken() ?: return
         field.text.clear()
-        lifecycleScope.launch { handleDirectAuth(directAuth.otp(token, code)) }
+        show("Verifying the code with Okta...")
+        lifecycleScope.launch { handleDirectAuth(directAuth.otp(token, code, directAuthScope)) }
     }
 
     private fun handleDirectAuth(step: DirectAuthStep) {
         when (step) {
-            is DirectAuthStep.MfaRequired -> mfaToken = step.mfaToken
-            is DirectAuthStep.Tokens -> mfaToken = null
+            is DirectAuthStep.MfaRequired -> {
+                pendingMfa = PendingMfa(step.mfaToken, nowSeconds())
+                return show(PendingMfa.prompt(PendingMfa.LIFETIME_SECONDS))
+            }
+            is DirectAuthStep.Tokens -> pendingMfa = null
             else -> Unit
         }
         val extra = (step as? DirectAuthStep.Tokens)?.tokens?.idToken?.let { idt ->
@@ -353,7 +371,7 @@ class MainActivity : AppCompatActivity() {
             isSignedOut = { LabApplication.credentials.getDefault().getOrNull() == null },
         ).run()
         previousRefreshToken = null
-        mfaToken = null
+        pendingMfa = null
         cleanSignOut = results.all { it.ok }
         show(SignOutPlan.describe(results))
     }
