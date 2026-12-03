@@ -160,10 +160,20 @@ class MainActivity : AppCompatActivity() {
             ).fold(
                 onFailure = { show("Sign-in failed: ${it.message}") },
                 onSuccess = { tokens ->
-                    val credential = LabApplication.credentials.store(tokens.toTokenData()).getOrThrow()
-                    LabApplication.credentials.setDefault(credential)
-                    show("Signed in. Scopes: ${credential.scope()}\n" +
-                        "Access token expires in ${tokens.expiresIn} s, refresh token: ${tokens.refreshToken != null}")
+                    LabApplication.credentials.store(tokens.toTokenData()).fold(
+                        onFailure = { error ->
+                            show(
+                                "Okta issued tokens, but the app could not store them: ${error.message}\n" +
+                                    BiometricPolicy.classify(error, biometricErrorCode(error)).advice +
+                                    "\nIf you changed requireBiometric, uninstall the app, reinstall, and sign in again."
+                            )
+                        },
+                        onSuccess = { credential ->
+                            LabApplication.credentials.setDefault(credential)
+                            show("Signed in. Scopes: ${credential.scope()}\n" +
+                                "Access token expires in ${tokens.expiresIn} s, refresh token: ${tokens.refreshToken != null}")
+                        }
+                    )
                 }
             )
         }
