@@ -25,8 +25,10 @@ class LabApplication : Application() {
             OAuth2ClientBuilder.create(
                 issuerUrl = BuildConfig.ISSUER,
                 clientId = BuildConfig.CLIENT_ID,
-                scope = BuildConfig.SCOPES.split(" ")
-            ).getOrThrow()
+                scope = BuildConfig.SCOPES.split(" "),
+            ) {
+                useIssuerUrlAsIs = true
+            }.getOrThrow()
         }
 
         /**
