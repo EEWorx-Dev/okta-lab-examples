@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><%= typeof title === "string" ? title + " · " : "" %><%= appName %></title>
+  <title><%= typeof title === "string" ? title + " · " : "" %><%= typeof appName === "string" ? appName : "FirstBank Internet Banking" %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/bank.css">
 </head>
-<body class="<%= mobile ? "is-mobile" : "is-web" %>">
-  <% if (mobile) { %><div class="phone-shell"><div class="phone-notch"></div><div class="phone-screen"><% } %>
+<body class="<%= typeof mobile !== "undefined" && mobile ? "is-mobile" : "is-web" %>">
+  <% if (typeof mobile !== "undefined" && mobile) { %><div class="phone-shell"><div class="phone-notch"></div><div class="phone-screen"><% } %>
   <header class="mast">
     <div class="mast-inner">
-      <a class="wordmark" href="<%= basePath || "/" %>">
+      <a class="wordmark" href="<%= typeof basePath === "string" ? basePath || "/" : "/" %>">
         <span class="mark">F</span>
         <span class="name">FirstBank</span>
         <span class="product">Internet Banking</span>
       </a>
       <nav class="mast-nav">
-        <% if (customer) { %><span class="who"><%= customer.custId %></span><% } %>
+        <% if (typeof customer !== "undefined" && customer) { %><span class="who"><%= customer.custId %></span><% } %>
         <% if (typeof showSignOut !== "undefined" && showSignOut) { %>
-          <form method="post" action="<%= basePath %>/logout" class="inline"><button class="linkish" type="submit">Sign out</button></form>
+          <form method="post" action="<%= (typeof basePath === "string" ? basePath : "") %>/logout" class="inline"><button class="linkish" type="submit">Sign out</button></form>
         <% } else { %>
-          <a href="<%= basePath %>/login">Sign in</a>
-          <a href="<%= basePath %>/register">Activate</a>
+          <a href="<%= (typeof basePath === "string" ? basePath : "") %>/login">Sign in</a>
+          <a href="<%= (typeof basePath === "string" ? basePath : "") %>/register">Activate</a>
         <% } %>
       </nav>
     </div>

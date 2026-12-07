@@ -1,9 +1,9 @@
   </main>
   <footer class="colophon">
     <p>FirstBank Internet Banking · Lab environment · You stay on FirstBank pages for the whole journey.</p>
-    <% if (!mobile) { %><p class="quiet"><a href="/m">Open the mobile banking preview</a></p><% } %>
+    <% if (typeof mobile === "undefined" || !mobile) { %><p class="quiet"><a href="/m">Open the mobile banking preview</a></p><% } %>
   </footer>
-  <% if (mobile) { %></div></div>
+  <% if (typeof mobile !== "undefined" && mobile) { %></div></div>
   <p class="phone-caption">FirstBank Mobile Banking preview · same embedded journey, phone layout.</p>
   <% } %>
 </body>

@@ -514,11 +514,17 @@ app.use((err, req, res, next) => {
   const message = safeError(err);
   if (res.headersSent) return next(err);
   const status = err.status || 500;
-  render(res, "message", {
+  // Always pass the values _head.ejs needs. If this handler runs before the
+  // locals middleware (for example a session error), res.locals.appName is missing.
+  res.status(status).render("message", {
     title: "Something went wrong",
     error: message,
     backHref: want(req, "/"),
     backLabel: "Back to FirstBank",
+    appName: APP_NAME,
+    mobile: Boolean(req.basePath),
+    basePath: req.basePath || "",
+    customer: (req.session && req.session.customer) || null,
   });
 });
 
