@@ -61,7 +61,7 @@ function redirectTo(res, req, path) {
 function safeError(err) {
   if (!err) return "Something went wrong.";
   const msg = err.message || String(err);
-  if (/SSWS|client_secret|activationToken|OKTA_API_TOKEN|OKTA_CLIENT_SECRET/i.test(msg)) {
+  if (/SSWS|Bearer|client_secret|client_assertion|private key|OKTA_SERVICE|Service token|activationToken|OKTA_API_TOKEN|OKTA_CLIENT_SECRET/i.test(msg)) {
     return "The bank could not complete that step. Please try again or contact the branch.";
   }
   return msg;
@@ -259,7 +259,7 @@ app.post(["/login", "/m/login"], async (req, res, next) => {
       oktaLogin: cust.oktaLogin,
       oktaId: cust.oktaId,
     };
-    if (admin.apiToken() && cust.oktaId) {
+    if (admin.enabled() && cust.oktaId) {
       try {
         const lookup = await admin.getUser(cust.oktaId);
         const st = lookup.data && lookup.data.status;
@@ -524,4 +524,5 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, BIND, () => {
   console.log(APP_NAME + " listening on " + BIND + ":" + PORT);
+  admin.logMode();
 });

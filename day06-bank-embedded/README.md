@@ -35,13 +35,51 @@ To re-test sign-in without re-activating: `python3 scripts/e2e-activate.py --log
 ```bash
 cd day06-bank-embedded
 # .env already holds the new app's client secret (chmod 600, not committed)
-export OKTA_API_TOKEN=...   # needed only for Activate (Users API). Do not commit it.
+# Activate / status checks call the Users API as a machine identity (see "User identity vs machine identity"):
+export OKTA_SERVICE_CLIENT_ID=0oa1aokft65zCrRRF698
+export OKTA_SERVICE_PRIVATE_KEY_FILE=/path/to/firstbank-activation-key.pem   # or OKTA_SERVICE_PRIVATE_KEY="<PEM>"
+# Fallback only if the two service variables are missing: export OKTA_API_TOKEN=...  (full admin rights, avoid)
 npm start
 # http://localhost:8080
 # http://localhost:8080/m   — mobile banking preview
 ```
 
-`npm run smoke` checks CIF, `/v1/interact`, IDX introspect/identify, and the activation cap guard. It does not print secrets.
+`npm run smoke` checks CIF, `/v1/interact`, IDX introspect/identify and the Users API list. It does not print secrets. The activation preview is skipped unless `SMOKE_ALLOW_ACTIVATE=1`, because it can really activate a user when a slot is free.
+
+## User identity vs machine identity
+
+The bank uses two Okta apps for two different jobs.
+
+| | **FirstBank Internet Banking** (web app) | **FirstBank Activation Service** (API Services app) |
+| --- | --- | --- |
+| Identity type | User identity: *who is this customer?* | Machine identity: *the bank's back office* |
+| Client ID | `0oa1aehwumaTjDtTk698` | `0oa1aokft65zCrRRF698` |
+| Grant | Authorization code with PKCE / Interaction Code (customer signs in with password + OTP) | `client_credentials` with `private_key_jwt` (no user, no secret, no browser) |
+| Gets | ID + access token for that customer (`cust_id`, `accounts:*` scopes) on the Banking auth server | Org access token with `okta.users.read` and `okta.users.manage`, valid 1 hour |
+| Can do | Only what that customer may do (`/accounts`, `/payments`) | Read FirstBank Customers and activate a STAGED one after the CIF check. Nothing else |
+| Authority comes from | The customer's identity and consent | A **custom admin role** bound to the app, limited to a **resource set** |
+
+Why both: the customer must never hold admin power, and the bank must not borrow a human admin's. The old setup used a Super Admin SSWS API token for activation, which could change policies and admins. The service app replaces it with the minimum needed (least privilege), signs each request with a private key (no shared secret in env), and its token expires after an hour.
+
+### What the service app is allowed to do
+
+- OAuth scopes (grants): `okta.users.read`, `okta.users.manage`. The scopes only set the ceiling.
+- Custom admin role **FirstBank Activation** (`cr01aokezbv6rQqPk698`) with exactly two permissions: `okta.users.read`, `okta.users.lifecycle.activate`.
+- Resource set **FirstBank Customers** (`iam1aokg2xocVZObz698`) containing only `orn:okta:directory:<orgId>:groups:00g1aehvpygPUserG698:contained_resources`, which is every user in the FirstBank Customers group (including future members), and not the group object itself.
+- Role binding `irb1aokhxpcsim9jG698` ties the role + resource set to the app.
+- Result: reading any other user, or calling an admin API (apps, groups, policies, roles), returns 403. Deactivate and delete are refused even for group members.
+
+### Setup steps (already done in this org)
+
+1. Admin Console, **Applications, Create App Integration, API Services**, name `FirstBank Activation Service`. Under **General, Client Credentials** choose **Public key / Private key**, add a key. Turn **Require Demonstrating Proof of Possession (DPoP)** off (the app code does not implement DPoP).
+2. Generate the key pair: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out firstbank-activation-key.pem; chmod 600 firstbank-activation-key.pem`. Register the public key as a JWK with `kid` `firstbank-activation-1` (the code uses that `kid`; override with `OKTA_SERVICE_KEY_ID`).
+3. **Okta API Scopes**: grant `okta.users.read` and `okta.users.manage` only.
+4. **Security, Administrators, Roles**: create custom role `FirstBank Activation` with the two permissions above. **Resources**: create resource set `FirstBank Customers` with the group-users resource. **Admin roles** tab of the app: assign the role with that resource set. (API: `POST /api/v1/iam/roles`, `POST /api/v1/iam/resource-sets`, `POST /oauth2/v1/clients/{clientId}/roles`.)
+5. Deploy: set `OKTA_SERVICE_CLIENT_ID` and `OKTA_SERVICE_PRIVATE_KEY_FILE` (or `OKTA_SERVICE_PRIVATE_KEY`) in the container environment, remove `OKTA_API_TOKEN`, then revoke the old SSWS token.
+
+`src/okta-admin.js` logs `auth mode: service` (or `ssws` when it falls back) at startup. It caches the access token until a minute before expiry. Keys and tokens are never logged.
+
+**Trial cap guard.** In service mode the app can only see the FirstBank Customers group, so it cannot count org-wide licensed users. The pre-check is skipped and Okta's own refusal (HTTP 400/403/409) is shown to the customer with the "no free slot" banner. The org-wide pre-check still runs in `ssws` fallback mode.
 
 ## What was configured in the org
 
@@ -103,6 +141,7 @@ The trainer demo is live at **https://fb.eeworx.dev** (Let's Encrypt, deployed 3
    - `OKTA_MOBILE_REDIRECT_URI=https://fb.eeworx.dev/m/callback`
    - `APP_BIND=0.0.0.0`
    - the real client secret and a unique `SESSION_SECRET` (not the placeholders)
+   - `OKTA_SERVICE_CLIENT_ID=0oa1aokft65zCrRRF698` and `OKTA_SERVICE_PRIVATE_KEY=<the PEM on one line with literal \n between lines>` (Compose `env_file` does not do multi-line values; the app converts the literal `\n`). Do not set `OKTA_API_TOKEN` any more.
 4. Back up the stack `.env` (includes `COMPOSE_FILE`) and `Caddyfile.http01`.
 5. Append `docker-compose.firstbank.yml` to `COMPOSE_FILE` in the stack `.env`.
 6. `docker compose up -d --build firstbank caddy` — this may recreate Caddy so Traefik learns the new HostSNI label. Do not restart `edge-traefik-1`.

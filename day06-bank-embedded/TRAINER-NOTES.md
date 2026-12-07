@@ -44,6 +44,15 @@ CUST100001 Asha Raman is **ACTIVE** and left that way for class. Lab sign-in val
 
 After class you may deactivate only CUST100001 (`00u1aehwbkdekfzyX698`), then reactivate Akshaya. `./scripts/rollback.sh` removes FirstBank lab objects and the demo customers it created; it will **not** delete Akshaya. Reactivate her separately with the call above.
 
+## User identity vs machine identity (say this out loud)
+
+- **Web app = user identity.** FirstBank Internet Banking signs the customer in (password + OTP) and receives tokens that say which customer this is. It acts *as the customer* and can only do what that customer may.
+- **Service app = machine identity.** FirstBank Activation Service (`0oa1aokft65zCrRRF698`) has no user. The server signs a JWT with its private key (`private_key_jwt`), gets a 1-hour org token with `okta.users.read` + `okta.users.manage`, and activates a STAGED customer after the CIF check. It acts *as the bank*.
+- **Least privilege.** A custom admin role (`okta.users.read`, `okta.users.lifecycle.activate`) is bound to a resource set containing only the FirstBank Customers group. Scopes set the ceiling; the role and resource set set the real limit. Live proof: reading or activating a user outside the group returns 403, as does listing apps, groups or policies.
+- **Why not an API token?** An SSWS token carries every right of the admin who made it (ours was Super Admin) and never expires. The service app is narrow, short-lived and keyless on the wire.
+- Setup steps and the exact permissions are in README, "User identity vs machine identity". The private key lives only on the server (`OKTA_SERVICE_PRIVATE_KEY_FILE`); never put it in slides or git.
+- Note: in service mode the "10 of 10 users" pre-check is skipped (the app can't see the whole org); Okta's refusal is shown instead.
+
 ## Passkey limitation (say this out loud)
 
 The Passkeys authenticator is on, with resident keys and user verification required. The challenge’s **relying party ID is `fb.eeworx.dev`** (enabled after the custom domain was verified). A ceremony only completes on a page at `https://fb.eeworx.dev` (or another subdomain of that RP ID). `http://localhost:8080` is rejected by the browser. Related Origins (`https://fb.eeworx.dev/.well-known/webauthn`) would be needed only to allow extra origins such as localhost; we do not add it. A popup or iframe on the Okta domain would “work” and would break the white-label rule, so we do not do it.

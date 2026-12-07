@@ -105,7 +105,7 @@ async function identify(idxBody, username, label) {
 
   const cap = await admin.countLicensedUsers();
   console.log("    licensed users:", cap.licensed, "total listed:", cap.total, "by status:", JSON.stringify(cap.byStatus));
-  assert(cap.status === 200, "Users API list succeeded");
+  assert(cap.status === 200, "Users API list succeeded (auth mode: " + admin.mode() + ")");
 
   const webHandle = await interact({
     label: "web",
@@ -125,6 +125,11 @@ async function identify(idxBody, username, label) {
   const mobileIntro = await introspect(mobileHandle, "mobile");
   await identify(mobileIntro, cust.oktaLogin, "mobile");
 
+  if (process.env.SMOKE_ALLOW_ACTIVATE !== "1") {
+    console.log("SKIP activate preview (it could really activate a user if a slot is free). Set SMOKE_ALLOW_ACTIVATE=1 to run it.");
+    console.log("SMOKE DONE");
+    return;
+  }
   const preview = await admin.activateWithoutEmail(cust.oktaId);
   if (preview.ok) {
     console.log("WARN activate unexpectedly succeeded — a slot was free. Token was not printed. The user is no longer STAGED.");
